@@ -114,8 +114,8 @@ export default function App() {
             ? current
             : [...current, item].sort((a, b) => a.seq - b.seq),
         );
-        if (item.event.startsWith("run.") || item.event === "state.changed") {
-          void refreshRun(selectedId);
+        void refreshRun(selectedId);
+        if (item.event.startsWith("run.") || item.event.startsWith("approval.")) {
           void refreshRuns();
         }
       },
