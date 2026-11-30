@@ -1,4 +1,4 @@
-.PHONY: sync test evidence web-install web-test web-check verify
+.PHONY: sync test evidence demo-workspace web-install web-test web-check verify
 
 sync:
 	uv sync --extra dev
@@ -8,6 +8,9 @@ test:
 
 evidence:
 	uv run python scripts/capture_evidence.py
+
+demo-workspace:
+	uv run python scripts/create_demo_workspace.py /tmp/guarded-harness-demo
 
 web-install:
 	cd web && corepack pnpm install

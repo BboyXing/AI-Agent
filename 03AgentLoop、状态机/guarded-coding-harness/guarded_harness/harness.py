@@ -245,6 +245,10 @@ class GuardedHarness:
                     payload={"error": f"{type(error).__name__}: {error}"},
                 )
                 break
+            finally:
+                # smolagents' own run() appends the executed step to memory so the next
+                # model call sees previous tool calls and observations.
+                agent.memory.steps.append(action_step)
 
             action_step.timing.end_time = __import__("time").time()
             final_answer = output.output if getattr(output, "is_final_answer", False) else None

@@ -33,6 +33,21 @@ uv run pytest -q
 uv run python scripts/capture_evidence.py
 ```
 
+`pytest` 会在系统临时目录自动创建 target workspace，不需要手工准备仓库。
+
+如果要通过 Web 页面手动运行 Agent，需要一个真实的目标仓库：
+
+```bash
+uv run python scripts/create_demo_workspace.py /tmp/guarded-harness-demo
+```
+
+脚本会创建独立 Git 仓库、`value.txt` 和一条失败测试，不修改当前项目。然后在 `.env` 中设置：
+
+```bash
+GUARDED_WORKSPACE=/tmp/guarded-harness-demo
+GUARDED_STATE_DIR=/tmp/guarded-harness-demo-state
+```
+
 可选真实模型测试：
 
 ```bash
@@ -80,8 +95,8 @@ uv run pytest tests/test_real_model.py -q -s
 启动 API/Worker 服务：
 
 ```bash
-export GUARDED_WORKSPACE=/absolute/path/to/workspace
-export GUARDED_STATE_DIR=/absolute/path/outside/workspace/.harness-state
+export GUARDED_WORKSPACE="$PWD/workspace"
+export GUARDED_STATE_DIR="$PWD/.harness-state"
 export GUARDED_MODEL_TYPE=openai
 export GUARDED_MODEL_ID=your-tool-capable-model
 export GUARDED_API_KEY=...
