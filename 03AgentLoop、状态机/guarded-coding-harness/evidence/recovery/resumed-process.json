@@ -1,0 +1,88 @@
+{
+  "process_role": "after",
+  "process_id": 33540,
+  "final_status": "COMPLETED",
+  "stop_reason": "COMPLETED",
+  "step": 3,
+  "steps_used": 3,
+  "tool_calls_used": 3,
+  "workspace_revision": "4a6d771d0886e21d980eb505e7b5428390bb197e562f50e8f49f90a3618f6af0",
+  "answer": "Fixed value.txt and verified the test.",
+  "effects": [
+    {
+      "digest": "245e6cb0f28047b6a12382efeca2a2692a82efacd194f8069b15ee5b0f67aba8",
+      "tool_name": "final_answer",
+      "arguments": {
+        "answer": "Fixed value.txt and verified the test."
+      },
+      "tool_call_id": "final-answer",
+      "status": "COMMITTED",
+      "result": {
+        "answer": "Fixed value.txt and verified the test."
+      },
+      "code": "OK",
+      "workspace_revision_before": "4a6d771d0886e21d980eb505e7b5428390bb197e562f50e8f49f90a3618f6af0",
+      "workspace_revision_after": "4a6d771d0886e21d980eb505e7b5428390bb197e562f50e8f49f90a3618f6af0"
+    },
+    {
+      "digest": "83dbda8e15fe867479eb5e47fbad570b6844d1a63976060f6ab901dde48d27c3",
+      "tool_name": "write_file",
+      "arguments": {
+        "content": "good\n",
+        "path": "value.txt"
+      },
+      "tool_call_id": "write-after",
+      "status": "COMMITTED",
+      "result": {
+        "bytes": 5,
+        "path": "value.txt",
+        "simulated_interrupt": true
+      },
+      "code": "OK",
+      "workspace_revision_before": "4a6d771d0886e21d980eb505e7b5428390bb197e562f50e8f49f90a3618f6af0",
+      "workspace_revision_after": "4a6d771d0886e21d980eb505e7b5428390bb197e562f50e8f49f90a3618f6af0"
+    }
+  ],
+  "validation": {
+    "ok": true,
+    "checks": [
+      {
+        "name": "non_empty_answer",
+        "ok": true
+      },
+      {
+        "name": "workspace_change",
+        "ok": true,
+        "writes": 1
+      },
+      {
+        "name": "tests_pass_on_current_revision",
+        "ok": true,
+        "workspace_revision": "4a6d771d0886e21d980eb505e7b5428390bb197e562f50e8f49f90a3618f6af0",
+        "results": [
+          {
+            "profile": "unit",
+            "returncode": 0,
+            "argv": [
+              "python",
+              "-m",
+              "pytest",
+              "-q",
+              "-p",
+              "no:asyncio"
+            ],
+            "timed_out": false,
+            "truncated": false,
+            "workspace_revision": "4a6d771d0886e21d980eb505e7b5428390bb197e562f50e8f49f90a3618f6af0"
+          }
+        ]
+      },
+      {
+        "name": "workspace_diff",
+        "ok": true,
+        "artifact_id": "changes_0003"
+      }
+    ],
+    "workspace_revision": "4a6d771d0886e21d980eb505e7b5428390bb197e562f50e8f49f90a3618f6af0"
+  }
+}

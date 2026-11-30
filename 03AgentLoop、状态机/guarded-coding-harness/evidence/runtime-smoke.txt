@@ -1,0 +1,22 @@
+Runtime smoke check
+===================
+
+Command:
+  uv run uvicorn guarded_harness.server.app:app --host 127.0.0.1 --port 8765
+
+GET /api/health
+  HTTP 200
+  {"status":"ok"}
+
+GET /api/runs
+  HTTP 200
+
+GET /openapi.json paths:
+  /api/health
+  /api/runs
+  /api/runs/{run_id}
+  /api/runs/{run_id}/artifacts/{artifact_id}
+  /api/runs/{run_id}/audit
+  /api/runs/{run_id}/audit/export
+  /api/runs/{run_id}/commands
+  /api/runs/{run_id}/events

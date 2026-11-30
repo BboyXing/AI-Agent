@@ -1,0 +1,7 @@
+diff --git a/value.txt b/value.txt
+index 67be85f..12799cc 100644
+--- a/value.txt
++++ b/value.txt
+@@ -1 +1 @@
+-bad
++good

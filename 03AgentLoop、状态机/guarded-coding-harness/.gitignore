@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.harness-state/
+.harness-runtime/
+web/node_modules/
+web/dist/
+web/coverage/
+*.tsbuildinfo
+web/vite.config.js
+web/vite.config.d.ts

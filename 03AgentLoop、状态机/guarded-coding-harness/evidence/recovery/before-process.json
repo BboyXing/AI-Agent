@@ -1,0 +1,31 @@
+{
+  "process_role": "before",
+  "process_id": 33535,
+  "initial_status": "WAITING_APPROVAL",
+  "final_status": "INTERRUPTED",
+  "stop_reason": "USER_CANCELLED",
+  "step": 2,
+  "steps_used": 2,
+  "tool_calls_used": 2,
+  "workspace_revision": "4a6d771d0886e21d980eb505e7b5428390bb197e562f50e8f49f90a3618f6af0",
+  "effects": [
+    {
+      "digest": "83dbda8e15fe867479eb5e47fbad570b6844d1a63976060f6ab901dde48d27c3",
+      "tool_name": "write_file",
+      "arguments": {
+        "content": "good\n",
+        "path": "value.txt"
+      },
+      "tool_call_id": "write-after",
+      "status": "COMMITTED",
+      "result": {
+        "bytes": 5,
+        "path": "value.txt",
+        "simulated_interrupt": true
+      },
+      "code": "OK",
+      "workspace_revision_before": "4a6d771d0886e21d980eb505e7b5428390bb197e562f50e8f49f90a3618f6af0",
+      "workspace_revision_after": "4a6d771d0886e21d980eb505e7b5428390bb197e562f50e8f49f90a3618f6af0"
+    }
+  ]
+}
