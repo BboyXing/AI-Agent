@@ -133,6 +133,34 @@ button {
   resize: vertical;
 }
 
+.profile-fields {
+  display: grid;
+  grid-template-columns: 0.8fr 1.2fr;
+  gap: 8px;
+}
+
+.profile-fields label {
+  min-width: 0;
+}
+
+.profile-fields input {
+  min-width: 0;
+  padding: 8px 9px;
+  color: #f7f5ed;
+  background: #18241e;
+  border: 1px solid #45584e;
+  border-radius: 3px;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 0.72rem;
+}
+
+.revision-list dd:last-child {
+  max-width: 270px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .segmented {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -758,6 +786,10 @@ td small {
 
   .budget,
   .audit-heading {
+    grid-template-columns: 1fr;
+  }
+
+  .profile-fields {
     grid-template-columns: 1fr;
   }
 }

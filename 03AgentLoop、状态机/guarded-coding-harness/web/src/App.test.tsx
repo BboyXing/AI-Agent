@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -93,6 +93,7 @@ describe("App", () => {
   });
 
   afterEach(() => {
+    cleanup();
     vi.unstubAllGlobals();
     FakeEventSource.instances = [];
   });
@@ -113,6 +114,24 @@ describe("App", () => {
           headers: expect.objectContaining({ "Idempotency-Key": expect.any(String) }),
         }),
       );
+    });
+  });
+
+  it("allows a repository-specific acceptance command", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.clear(screen.getByLabelText("Acceptance profile"));
+    await user.type(screen.getByLabelText("Acceptance profile"), "build");
+    await user.clear(screen.getByLabelText("Acceptance command"));
+    await user.type(screen.getByLabelText("Acceptance command"), "npm run build");
+    await user.click(screen.getByRole("button", { name: "Launch agent" }));
+    await waitFor(() => {
+      const createCall = vi.mocked(fetch).mock.calls.find(
+        ([url, init]) =>
+          String(url) === "/api/runs" && init?.method === "POST",
+      );
+      expect(createCall).toBeDefined();
+      expect(String(createCall?.[1]?.body)).toContain('"build":["npm","run","build"]');
     });
   });
 });

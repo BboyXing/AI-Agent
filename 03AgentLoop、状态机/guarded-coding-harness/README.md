@@ -114,6 +114,15 @@ corepack pnpm dev
 
 打开 `http://127.0.0.1:5173`。前端提供 Run 列表、状态机、预算、审批、执行步骤、Evidence、diff 和 Audit 决策链。前端只能发送 `approve`、`reject`、`cancel`、`resume` 和 `reconcile` 命令。
 
+Repair 表单可以配置验收 profile 和命令。例如 TypeScript 仓库使用：
+
+```text
+Acceptance profile: build
+Acceptance command: npm run build
+```
+
+命令按 argv 执行，页面不开放任意 Shell 字符串。
+
 ## Audit 在哪里看
 
 每个 Run 的原始审计：

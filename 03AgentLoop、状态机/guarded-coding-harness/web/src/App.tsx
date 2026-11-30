@@ -66,6 +66,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [task, setTask] = useState("Fix the failing test and explain the change.");
   const [kind, setKind] = useState<"repair" | "understand">("repair");
+  const [profileName, setProfileName] = useState("unit");
+  const [profileCommand, setProfileCommand] = useState("python -m pytest -q");
   const [auditQuery, setAuditQuery] = useState("");
 
   const refreshRuns = async () => {
@@ -136,14 +138,18 @@ export default function App() {
   async function startRun(event: FormEvent) {
     event.preventDefault();
     try {
+      const profileArgv = profileCommand.trim().split(/\s+/).filter(Boolean);
+      if (kind === "repair" && (!profileName.trim() || !profileArgv.length)) {
+        throw new Error("Repair runs need a profile name and command");
+      }
       const created = await createRun({
         task,
         contract:
           kind === "repair"
             ? {
                 kind,
-                test_profiles: { unit: ["python", "-m", "pytest", "-q"] },
-                acceptance_profiles: ["unit"],
+                test_profiles: { [profileName.trim()]: profileArgv },
+                acceptance_profiles: [profileName.trim()],
                 require_workspace_change: true,
               }
             : { kind, required_evidence_paths: [] },
@@ -203,6 +209,26 @@ export default function App() {
               Understand
             </button>
           </div>
+          {kind === "repair" && (
+            <div className="profile-fields">
+              <label>
+                Acceptance profile
+                <input
+                  aria-label="Acceptance profile"
+                  value={profileName}
+                  onChange={(event) => setProfileName(event.target.value)}
+                />
+              </label>
+              <label>
+                Command argv
+                <input
+                  aria-label="Acceptance command"
+                  value={profileCommand}
+                  onChange={(event) => setProfileCommand(event.target.value)}
+                />
+              </label>
+            </div>
+          )}
           <button className="primary" type="submit">
             Launch agent
           </button>
@@ -371,6 +397,10 @@ export default function App() {
                   <div>
                     <dt>Workspace</dt>
                     <dd>{shortHash(run.workspace_revision)}</dd>
+                  </div>
+                  <div>
+                    <dt>Workspace path</dt>
+                    <dd title={run.config.workspace_root}>{run.config.workspace_root}</dd>
                   </div>
                 </dl>
               </section>
