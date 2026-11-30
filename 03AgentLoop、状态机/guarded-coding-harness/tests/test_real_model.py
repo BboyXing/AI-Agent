@@ -7,8 +7,19 @@ import pytest
 
 from guarded_harness.audit import AuditLog
 from guarded_harness.harness import GuardedHarness
+from guarded_harness.server.worker import build_model_from_environment
 from guarded_harness.types import HarnessConfig, HarnessStatus, TaskContract, TaskKind
 from scripts.evidence_support import create_fixture_workspace
+
+
+def test_deepseek_model_factory_defaults(monkeypatch):
+    monkeypatch.setenv("GUARDED_MODEL_TYPE", "deepseek")
+    monkeypatch.delenv("GUARDED_MODEL_ID", raising=False)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
+    model = build_model_from_environment()
+    assert model.model_id == "deepseek-flash"
+    assert model.client_kwargs["base_url"] == "https://api.deepseek.com"
+    assert model.kwargs["extra_body"] == {"thinking": {"type": "disabled"}}
 
 
 @pytest.mark.integration
@@ -18,8 +29,6 @@ from scripts.evidence_support import create_fixture_workspace
 )
 def test_optional_real_model_repair_run(tmp_path: Path):
     assert os.getenv("GUARDED_MODEL_ID"), "GUARDED_MODEL_ID is required for the real-model test"
-    from guarded_harness.server.worker import build_model_from_environment
-
     workspace = create_fixture_workspace(tmp_path / "workspace")
     config = HarnessConfig(workspace_root=workspace, state_dir=tmp_path / "state")
     contract = TaskContract(

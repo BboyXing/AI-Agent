@@ -16,6 +16,17 @@ from guarded_harness.types import HarnessConfig, HarnessStatus, TaskContract
 def build_model_from_environment():
     model_type = os.getenv("GUARDED_MODEL_TYPE", "").lower()
     model_id = os.getenv("GUARDED_MODEL_ID")
+    if model_type == "deepseek":
+        try:
+            from smolagents import OpenAIModel
+        except ImportError as error:
+            raise RuntimeError("Install the openai extra to use DeepSeek") from error
+        return OpenAIModel(
+            model_id=model_id or "deepseek-flash",
+            api_base=os.getenv("GUARDED_API_BASE", "https://api.deepseek.com"),
+            api_key=os.getenv("GUARDED_API_KEY") or os.getenv("DEEPSEEK_API_KEY"),
+            extra_body={"thinking": {"type": "disabled"}},
+        )
     if model_type == "openai" and model_id:
         try:
             from smolagents import OpenAIModel
@@ -29,7 +40,7 @@ def build_model_from_environment():
             kwargs["api_base"] = os.environ["GUARDED_API_BASE"]
         return OpenAIModel(**kwargs)
     raise RuntimeError(
-        "No model configured. Set GUARDED_MODEL_TYPE=openai and GUARDED_MODEL_ID."
+        "No model configured. Set GUARDED_MODEL_TYPE=deepseek or openai."
     )
 
 

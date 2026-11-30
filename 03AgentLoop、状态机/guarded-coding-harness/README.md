@@ -44,6 +44,37 @@ export GUARDED_API_BASE=https://your-openai-compatible-endpoint/v1
 uv run pytest tests/test_real_model.py -q
 ```
 
+### 使用 DeepSeek
+
+DeepSeek 的 Chat Completion API 兼容 OpenAI SDK。本项目的 `deepseek` 模式默认使用
+`deepseek-flash`、`https://api.deepseek.com`，并关闭 thinking 模式。关闭 thinking 是为了让
+smolagents 的工具多轮循环保持兼容；DeepSeek thinking 模式要求后续请求回传
+`reasoning_content`，当前 ChatMessage 适配未保存该字段。
+
+```bash
+cd /Users/jianxing/Desktop/BboyXing/AI-Agent/03AgentLoop、状态机/guarded-coding-harness
+cp .env.example .env
+# 编辑 .env，填入 DEEPSEEK_API_KEY
+set -a
+source .env
+set +a
+
+uv sync --extra dev --extra openai
+uv run pytest tests/test_real_model.py -q -s
+```
+
+也可以临时直接导出：
+
+```bash
+export GUARDED_REAL_MODEL_TEST=1
+export GUARDED_MODEL_TYPE=deepseek
+export GUARDED_MODEL_ID=deepseek-flash
+export DEEPSEEK_API_KEY='你的 DeepSeek API Key'
+uv run pytest tests/test_real_model.py -q -s
+```
+
+启动 Web 控制台时使用同一组环境变量即可。API Key 只从环境读取，不要写入源码或提交 `.env`。
+
 ## Web 控制台
 
 启动 API/Worker 服务：
