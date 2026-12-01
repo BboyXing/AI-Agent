@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
@@ -18,6 +19,10 @@ from guarded_harness.types import HarnessConfig, TaskContract, TaskKind
 
 from .events import stream_audit
 from .schemas import CommandAccepted, RunCommand, RunCreate, RunSummary
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+load_dotenv(PROJECT_ROOT / ".env", override=False)
 
 
 @dataclass

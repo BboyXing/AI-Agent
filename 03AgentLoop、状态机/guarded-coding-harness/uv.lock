@@ -254,6 +254,7 @@ source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
     { name = "pydantic" },
+    { name = "python-dotenv" },
     { name = "smolagents" },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -278,6 +279,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.8" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.1" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.24" },
+    { name = "python-dotenv", specifier = ">=1.0.1" },
     { name = "smolagents", editable = "vendor/smolagents" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
 ]

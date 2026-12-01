@@ -11,6 +11,7 @@ requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
     "pydantic>=2.8",
+    "python-dotenv>=1.0.1",
     "smolagents>=1.27.0.dev0",
     "uvicorn[standard]>=0.30",
 ]

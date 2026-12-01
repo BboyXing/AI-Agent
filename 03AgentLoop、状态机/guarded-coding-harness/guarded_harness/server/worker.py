@@ -7,10 +7,16 @@ import time
 from pathlib import Path
 from typing import Any
 
+from dotenv import load_dotenv
+
 from guarded_harness.audit import AuditLog
 from guarded_harness.harness import GuardedHarness
 from guarded_harness.state_store import StateStore, atomic_write_json, read_json
 from guarded_harness.types import HarnessConfig, HarnessStatus, TaskContract
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+load_dotenv(PROJECT_ROOT / ".env", override=False)
 
 
 def build_model_from_environment():
