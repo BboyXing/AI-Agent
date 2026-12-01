@@ -10,9 +10,3 @@ __pycache__/
 htmlcov/
 .harness-state/
 .harness-runtime/
-web/node_modules/
-web/dist/
-web/coverage/
-*.tsbuildinfo
-web/vite.config.js
-web/vite.config.d.ts

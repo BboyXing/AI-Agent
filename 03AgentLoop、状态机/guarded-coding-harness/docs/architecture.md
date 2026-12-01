@@ -67,6 +67,6 @@ revision 是 workspace 内普通文件路径与内容的 SHA-256 摘要，忽略
 - 测试结果绑定验收命令执行后的 revision。
 - 恢复时 revision 不一致会停止并要求 reconcile。
 
-## Web
+## 后端控制面
 
-API 只负责查询和写入持久化命令文件；独立 Worker 是 RunState 的唯一写者。SSE 从 `audit.jsonl` 的 `seq` 向后读取，支持 `Last-Event-ID`。
+FastAPI 只负责查询和写入持久化命令文件；独立 Worker 是 RunState 的唯一写者。SSE 从 `audit.jsonl` 的 `seq` 向后读取，支持 `Last-Event-ID`。项目不包含前端页面，后端测试、实验台和 API 是唯一验证入口。

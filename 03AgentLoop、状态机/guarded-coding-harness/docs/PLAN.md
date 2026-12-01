@@ -11,7 +11,7 @@
 - 所有模型 Tool Call 只经过 `Gate.invoke()`。
 - 写入默认需要一次性审批。
 - `run_test(profile)` 只能执行任务契约中配置的命令。
-- Gate、Sandbox、State、Checkpoint、Audit、Harness、Worker 和前端均在项目内实现。
+- Gate、Sandbox、State、Checkpoint、Audit、Harness 和 Worker 均在项目内实现。
 
 ## 验收矩阵
 
@@ -61,5 +61,5 @@
 4. 实现 GuardedToolCallingAgent、Harness 循环和完成检查。
 5. 实现六个指定测试文件及其他验收测试。
 6. 实现 Worker、REST、SSE。
-7. 实现 React/Vite 控制台。
+7. 实现后端学习型实验台和独立验证手册。
 8. 生成证据、运行全量验证并提交。

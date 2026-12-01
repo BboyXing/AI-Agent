@@ -31,7 +31,7 @@ smolagents = { path = "vendor/smolagents", editable = true }
 
 [tool.setuptools.packages.find]
 include = ["guarded_harness*"]
-exclude = ["vendor*", "tests*", "web*"]
+exclude = ["vendor*", "tests*", "backend_lab*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

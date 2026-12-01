@@ -13,9 +13,8 @@
 - 实现 ToolCallingAgent 单入口 Gate、Sandbox、StateStore、Checkpoint、Audit、Completion 和 Harness。
 - 完成 G1-G4、S1-S4、C1-C4、A1-A2、H1-H3 对应的 Fake Model 测试。
 - 实现独立 Worker、持久化命令队列、FastAPI REST、SSE 审计重放。
-- 实现 React/Vite 控制台和审批、取消、恢复、reconcile 操作。
+- 实现后端实验台和审批、取消、恢复、reconcile 验证。
 - 生成完整运行、审计、Checkpoint 和双进程恢复证据。
-- 前端 test、typecheck、build 通过。
 - API health、OpenAPI 和 `/api/runs` 启动烟雾检查通过。
 
 ## 待完成
@@ -25,7 +24,6 @@
 ## 最近验证
 
 - `uv run pytest -q`：32 tests，31 passed，1 skipped，0 failed。
-- 前端：2 tests passed；TypeScript 通过；Vite production build 通过。
 - 完整 Fake Model repair Run：`COMPLETED`。
 - 跨进程恢复：两个进程 PID 不同，最终 `COMPLETED`，write effect 数为 1。
 - 审计哈希链：完整运行与恢复运行均通过验证。

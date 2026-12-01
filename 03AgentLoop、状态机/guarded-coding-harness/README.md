@@ -1,12 +1,11 @@
 # Guarded Coding Harness
 
-基于 vendored `smolagents.ToolCallingAgent` 的可恢复、可审计、可实时控制的 Coding Agent Harness。模型负责决策，程序负责 Gate、Sandbox、审批、状态、预算、Checkpoint、Audit、恢复和完成验收。
+基于 vendored `smolagents.ToolCallingAgent` 的可恢复、可审计的 Coding Agent Harness。模型负责决策，程序负责 Gate、Sandbox、审批、状态、预算、Checkpoint、Audit、恢复和完成验收。
 
 ## 目录
 
 ```text
 guarded_harness/    核心运行时、Worker、REST 和 SSE
-web/                React/Vite 实时控制台
 tests/              Fake Model、API、SSE 和可选真实模型测试
 scripts/            完整运行与跨进程恢复证据生成
 evidence/           已生成的运行、审计、Checkpoint 和 pytest 证据
@@ -47,7 +46,7 @@ uv run python scripts/backend_lab.py inspect g1
 
 实验台使用 `/tmp/guarded-harness-lab` 下的独立 workspace，不会修改业务仓库。
 
-如果要通过 Web 页面手动运行 Agent，需要一个真实的目标仓库：
+如果需要启动后端 Worker 处理真实仓库，需要一个目标仓库：
 
 ```bash
 uv run python scripts/create_demo_workspace.py /tmp/guarded-harness-demo
@@ -100,11 +99,11 @@ export DEEPSEEK_API_KEY='你的 DeepSeek API Key'
 uv run pytest tests/test_real_model.py -q -s
 ```
 
-启动 Web 控制台时使用同一组环境变量即可。API Key 只从环境读取，不要写入源码或提交 `.env`。
+API Key 只从环境读取，不要写入源码或提交 `.env`。
 
-## Web 控制台
+## 后端 API 与 Worker
 
-启动 API/Worker 服务：
+启动后端 API 和 Worker 控制面：
 
 ```bash
 export GUARDED_WORKSPACE="$PWD/workspace"
@@ -116,24 +115,7 @@ export GUARDED_API_BASE=https://your-openai-compatible-endpoint/v1
 uv run uvicorn guarded_harness.server.app:app --host 127.0.0.1 --port 8000
 ```
 
-另一个终端启动前端：
-
-```bash
-cd web
-corepack pnpm install
-corepack pnpm dev
-```
-
-打开 `http://127.0.0.1:5173`。前端提供 Run 列表、状态机、预算、审批、执行步骤、Evidence、diff 和 Audit 决策链。`Tool calls & gate checks` 会按 `tool_call_id` 汇总每次工具调用的参数、执行前检查、审批、执行后检查和完整事件序列。Run 列表可以按最近更新、最早更新、状态或任务名排序；删除操作会把完整 Run 移到状态目录下的 `trash/`，运行中的 Run 必须先取消或完成。前端只能发送 `approve`、`reject`、`cancel`、`resume` 和 `reconcile` 命令。
-
-Repair 表单可以配置验收 profile 和命令。例如 TypeScript 仓库使用：
-
-```text
-Acceptance profile: build
-Acceptance command: npm run build
-```
-
-命令按 argv 执行，页面不开放任意 Shell 字符串。
+后端提供 Run 创建、状态查询、审批、取消、恢复、reconciliation、审计导出和 SSE 事件接口。Worker 是 RunState 的唯一写者。前端页面已移除，所有验证通过 pytest、后端实验台和直接 API 完成。
 
 ## Audit 在哪里看
 
@@ -143,7 +125,7 @@ Acceptance command: npm run build
 {state_dir}/runs/{run_id}/audit.jsonl
 ```
 
-也可以从 Web 控制台的 Audit 区域查看，或调用：
+也可以通过后端 API 查看：
 
 ```text
 GET /api/runs/{run_id}/audit

@@ -41,7 +41,7 @@ curl -OJ 'http://127.0.0.1:8000/api/runs/<run_id>/audit/export'
 
 ## 审批
 
-控制台审批请求携带当前 `state_version`。命令写入持久化队列后才返回 `202`。
+审批请求携带当前 `state_version`。命令写入持久化队列后才返回 `202`。
 
 ```json
 {
