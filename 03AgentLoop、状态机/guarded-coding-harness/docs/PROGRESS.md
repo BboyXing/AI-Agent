@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-最终验收与提交。
+恢复与控制增强已完成，等待最终提交。
 
 ## 已完成
 
@@ -16,6 +16,13 @@
 - 实现后端实验台和审批、取消、恢复、reconcile 验证。
 - 生成完整运行、审计、Checkpoint 和双进程恢复证据。
 - API health、OpenAPI 和 `/api/runs` 启动烟雾检查通过。
+- 实现 State 损坏后的 Checkpoint 自动回退、quarantine 与恢复报告。
+- 新 Checkpoint 带 schema、run_id 和 state SHA-256，旧格式继续兼容。
+- Audit 验证返回首个异常 seq，并新增 `/audit/verify`。
+- Worker 使用 `fcntl.flock` 单写者锁；取消命令改为 State 落盘后完成。
+- Idempotency-Key 使用 SHA-256 command ID，避免路径注入。
+- 支持 COMPLETED Run 的独立异步 revalidation，不修改源 RunState。
+- Backend Lab 新增 checkpoint、worker lock、cancel、revalidation 和 audit 实验。
 
 ## 待完成
 
@@ -23,7 +30,8 @@
 
 ## 最近验证
 
-- `uv run pytest -q`：32 tests，31 passed，1 skipped，0 failed。
+- `.venv/bin/pytest -q`：32 passed，0 failed。
+- `.venv/bin/pytest backend_lab/tests -q`：36 passed，0 failed。
 - 完整 Fake Model repair Run：`COMPLETED`。
 - 跨进程恢复：两个进程 PID 不同，最终 `COMPLETED`，write effect 数为 1。
 - 审计哈希链：完整运行与恢复运行均通过验证。

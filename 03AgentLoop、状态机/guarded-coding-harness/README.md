@@ -117,6 +117,17 @@ uv run uvicorn guarded_harness.server.app:app --host 127.0.0.1 --port 8000
 
 后端提供 Run 创建、状态查询、审批、取消、恢复、reconciliation、审计导出和 SSE 事件接口。Worker 是 RunState 的唯一写者。前端页面已移除，所有验证通过 pytest、后端实验台和直接 API 完成。
 
+新增的恢复与控制接口：
+
+```text
+GET  /api/runs/{run_id}/audit/verify
+POST /api/runs/{run_id}/revalidations
+GET  /api/runs/{run_id}/revalidations
+GET  /api/runs/{run_id}/revalidations/{revalidation_id}
+```
+
+`revalidation` 只允许用于 `COMPLETED` Run，不调用模型，也不修改原 RunState。
+
 ## Audit 在哪里看
 
 每个 Run 的原始审计：
@@ -130,6 +141,7 @@ uv run uvicorn guarded_harness.server.app:app --host 127.0.0.1 --port 8000
 ```text
 GET /api/runs/{run_id}/audit
 GET /api/runs/{run_id}/audit/export
+GET /api/runs/{run_id}/audit/verify
 ```
 
 审计是 append-only JSONL，包含哈希链、run、tool call、actor、rule、decision、code、workspace revision 和耗时。SSE 也从同一文件重放事件，断线后可携带 `Last-Event-ID` 继续。
@@ -142,9 +154,29 @@ GET /api/runs/{run_id}/audit/export
 ```
 
 - 正常中断后，新 Worker 通过 `resume` 恢复。
+- `state.json` 缺失或损坏时，自动回退最新有效 Checkpoint；损坏文件移入 `quarantine/`。
+- 新 Checkpoint 带 schema、run_id 和 state SHA-256；旧格式 Checkpoint 继续兼容。
+- Audit 哈希链损坏时 fail closed，不自动继续。
 - 已完成写入不会重复执行。
 - `EXECUTING` 未提交结果会进入 `UNKNOWN_RESULT`，必须人工 reconcile。
 - 外部修改工作区会进入 `WORKSPACE_CHANGED`；接受当前 revision 后，旧证据和审批失效。
+- 同一 Run 使用 `fcntl.flock` 独占 Worker，单机多进程只能有一个写者。
+- `COMPLETED` Run 之后修改源码，可创建独立异步 revalidation 重新验收当前版本。
+
+Backend Lab 的恢复与控制实验：
+
+```bash
+uv run python scripts/backend_lab.py --lab-root /tmp/guarded-harness-lab \
+  resilience checkpoint-recovery
+uv run python scripts/backend_lab.py --lab-root /tmp/guarded-harness-lab \
+  resilience worker-lock
+uv run python scripts/backend_lab.py --lab-root /tmp/guarded-harness-lab \
+  resilience cancel-recovery
+uv run python scripts/backend_lab.py --lab-root /tmp/guarded-harness-lab \
+  resilience revalidation
+uv run python scripts/backend_lab.py --lab-root /tmp/guarded-harness-lab \
+  resilience audit-verify
+```
 
 详细说明见 [架构](docs/architecture.md)、[操作](docs/operations.md) 和 [验收映射](docs/acceptance.md)。
 

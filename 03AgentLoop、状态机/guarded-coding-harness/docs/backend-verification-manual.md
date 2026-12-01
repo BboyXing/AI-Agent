@@ -857,3 +857,48 @@ rm -rf "$LAB_ROOT"
 ```
 
 项目内的 `evidence/` 不属于实验台，不要清理。
+
+## 25. 恢复与控制实验
+
+Checkpoint 损坏回退：
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" \
+  resilience checkpoint-recovery
+```
+
+预期：从第二份损坏 Checkpoint 回退到第一份有效快照，并生成 quarantine 与
+`recovery-report.json`。
+
+Worker 单写者：
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" resilience worker-lock
+```
+
+预期：第一个锁持有时第二个 Worker 被拒绝，释放后锁可重新获取。
+
+Cancel 命令事务：
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" resilience cancel-recovery
+```
+
+预期：`.processing` cancel 被恢复，State 进入 `INTERRUPTED/USER_CANCELLED` 后命令才
+变为 `.done`，其他命令仍留在队列。
+
+已完成 Run 重新验证：
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" resilience revalidation
+```
+
+预期：revalidation 完成且源 RunState version 不变。
+
+Audit 篡改检测：
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" resilience audit-verify
+```
+
+预期：原始链 `valid=true`，篡改链 `valid=false` 并指出首个异常 seq。

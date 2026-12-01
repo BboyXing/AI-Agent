@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from .lab import SCENARIO_INFO, LabError, inspect_scenario, run_scenario
+from .resilience import RESILIENCE_SCENARIOS, run_resilience_scenario
 
 
 def parser() -> argparse.ArgumentParser:
@@ -30,6 +31,12 @@ def parser() -> argparse.ArgumentParser:
 
     inspect = subparsers.add_parser("inspect", help="Compare saved variants")
     inspect.add_argument("scenario")
+
+    resilience = subparsers.add_parser(
+        "resilience",
+        help="Run one resilience and recovery scenario",
+    )
+    resilience.add_argument("scenario", choices=RESILIENCE_SCENARIOS)
     return result
 
 
@@ -52,6 +59,10 @@ def main() -> None:
             return
         if args.command == "inspect":
             print(inspect_scenario(args.lab_root, args.scenario))
+            return
+        if args.command == "resilience":
+            payload = run_resilience_scenario(args.lab_root, args.scenario)
+            print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
             return
     except LabError as error:
         print(f"ERROR: {error}", file=sys.stderr)

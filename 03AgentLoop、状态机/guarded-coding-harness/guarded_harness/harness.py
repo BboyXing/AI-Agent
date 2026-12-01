@@ -105,8 +105,22 @@ class GuardedHarness:
         return self._execute(state)
 
     def resume(self, run_id: str) -> HarnessResult:
-        state = self.store.load(run_id)
+        state, recovery = self.store.load_recoverable(run_id)
         self.audit = AuditLog(self.store.run_dir(run_id) / "audit.jsonl")
+        audit_verification = self.audit.verify_details()
+        if not audit_verification.valid:
+            raise RuntimeError(
+                "AUDIT_CORRUPT: "
+                + (audit_verification.error or "audit verification failed")
+            )
+        if recovery["source"] == "checkpoint":
+            self._persist_state_event(
+                state,
+                "state.recovered_from_checkpoint",
+                "allow",
+                "RECOVERED",
+                payload=recovery,
+            )
         if state.status in {
             HarnessStatus.COMPLETED,
             HarnessStatus.FAILED,
@@ -222,6 +236,11 @@ class GuardedHarness:
         self.cancel_event.set()
         state = self.store.load(run_id)
         self.audit = AuditLog(self.store.run_dir(run_id) / "audit.jsonl")
+        if (
+            state.status is HarnessStatus.INTERRUPTED
+            and state.stop_reason is StopReason.USER_CANCELLED
+        ):
+            return
         state.status = HarnessStatus.INTERRUPTED
         state.stop_reason = StopReason.USER_CANCELLED
         self._persist_state_event(state, "run.interrupted", "deny", "USER_CANCELLED", actor="user")

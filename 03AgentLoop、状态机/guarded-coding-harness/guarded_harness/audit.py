@@ -74,6 +74,26 @@ class AuditEvent:
         )
 
 
+@dataclass(slots=True)
+class AuditVerification:
+    valid: bool
+    event_count: int
+    last_seq: int | None = None
+    last_hash: str | None = None
+    first_invalid_seq: int | None = None
+    error: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "valid": self.valid,
+            "event_count": self.event_count,
+            "last_seq": self.last_seq,
+            "last_hash": self.last_hash,
+            "first_invalid_seq": self.first_invalid_seq,
+            "error": self.error,
+        }
+
+
 class AuditLog:
     def __init__(self, path: Path):
         self.path = path
@@ -138,17 +158,93 @@ class AuditLog:
                         result.append(item)
             return result
 
-    def verify(self) -> bool:
+    def verify_details(self) -> AuditVerification:
         previous_hash = ""
         expected_seq = 1
-        for item in self.read():
-            if item.seq != expected_seq or item.previous_hash != previous_hash:
-                return False
-            expected_hash = hashlib.sha256(
-                (item.previous_hash + canonical_json(item.body())).encode()
-            ).hexdigest()
-            if item.event_hash != expected_hash:
-                return False
-            previous_hash = item.event_hash
-            expected_seq += 1
-        return True
+        last_seq = None
+        last_hash = None
+        count = 0
+        try:
+            if not self.path.exists():
+                return AuditVerification(
+                    valid=True,
+                    event_count=0,
+                    error=None,
+                )
+            with self.path.open(encoding="utf-8") as handle:
+                for line_number, line in enumerate(handle, start=1):
+                    if not line.strip():
+                        continue
+                    count += 1
+                    try:
+                        item = AuditEvent.from_dict(json.loads(line))
+                    except (KeyError, TypeError, ValueError) as error:
+                        return AuditVerification(
+                            valid=False,
+                            event_count=count,
+                            last_seq=last_seq,
+                            last_hash=last_hash,
+                            first_invalid_seq=expected_seq,
+                            error=(
+                                f"Invalid JSON audit event at line "
+                                f"{line_number}: {type(error).__name__}: {error}"
+                            ),
+                        )
+                    if item.seq != expected_seq:
+                        return AuditVerification(
+                            valid=False,
+                            event_count=count,
+                            last_seq=last_seq,
+                            last_hash=last_hash,
+                            first_invalid_seq=item.seq,
+                            error=(
+                                f"Unexpected sequence {item.seq}; "
+                                f"expected {expected_seq}"
+                            ),
+                        )
+                    if item.previous_hash != previous_hash:
+                        return AuditVerification(
+                            valid=False,
+                            event_count=count,
+                            last_seq=last_seq,
+                            last_hash=last_hash,
+                            first_invalid_seq=item.seq,
+                            error="Previous hash does not match the audit chain",
+                        )
+                    expected_hash = hashlib.sha256(
+                        (item.previous_hash + canonical_json(item.body())).encode()
+                    ).hexdigest()
+                    if item.event_hash != expected_hash:
+                        return AuditVerification(
+                            valid=False,
+                            event_count=count,
+                            last_seq=last_seq,
+                            last_hash=last_hash,
+                            first_invalid_seq=item.seq,
+                            error=(
+                                f"Event hash mismatch; expected "
+                                f"{expected_hash}, got {item.event_hash}"
+                            ),
+                        )
+                    previous_hash = item.event_hash
+                    last_seq = item.seq
+                    last_hash = item.event_hash
+                    expected_seq += 1
+        except OSError as error:
+            return AuditVerification(
+                valid=False,
+                event_count=count,
+                last_seq=last_seq,
+                last_hash=last_hash,
+                first_invalid_seq=expected_seq,
+                error=f"Could not read audit log: {error}",
+            )
+        return AuditVerification(
+            valid=True,
+            event_count=count,
+            last_seq=last_seq,
+            last_hash=last_hash,
+        )
+
+    def verify(self) -> bool:
+        return self.verify_details().valid

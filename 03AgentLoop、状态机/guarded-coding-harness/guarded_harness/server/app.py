@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
 import sys
@@ -12,11 +13,13 @@ from typing import Callable
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Query
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 from guarded_harness.audit import AuditLog
-from guarded_harness.state_store import StateStore, atomic_write_json, read_json
+from guarded_harness.revalidation import RevalidationManager
+from guarded_harness.state_store import StateStore, atomic_write_json
 from guarded_harness.types import HarnessConfig, HarnessStatus, TaskContract, TaskKind
+from guarded_harness.worker_lock import worker_lock_is_held
 
 from .events import stream_audit
 from .schemas import CommandAccepted, RunCommand, RunCreate, RunSummary
@@ -26,10 +29,18 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env", override=False)
 
 
+def command_id_for(run_id: str, idempotency_key: str) -> str:
+    digest = hashlib.sha256(
+        f"{run_id}\0{idempotency_key}".encode("utf-8")
+    ).hexdigest()
+    return f"cmd_{digest[:24]}"
+
+
 @dataclass
 class HarnessBackend:
     config: HarnessConfig
     spawn_worker: Callable[[Path], None] | None = None
+    spawn_revalidation: Callable[[Path], None] | None = None
     store: StateStore = field(init=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False)
 
@@ -45,24 +56,7 @@ class HarnessBackend:
         return self.store.run_dir(run_id) / "worker.json"
 
     def _worker_is_alive(self, run_id: str) -> bool:
-        marker = self._worker_marker(run_id)
-        try:
-            pid = int(read_json(marker)["pid"])
-        except (FileNotFoundError, KeyError, OSError, TypeError, ValueError):
-            return False
-        process_status = subprocess.run(
-            ["ps", "-p", str(pid), "-o", "stat="],
-            text=True,
-            capture_output=True,
-            check=False,
-        ).stdout.strip()
-        if not process_status or "Z" in process_status:
-            return False
-        try:
-            os.kill(pid, 0)
-        except OSError:
-            return False
-        return True
+        return worker_lock_is_held(self.store.run_dir(run_id))
 
     def _launch_worker(self, request_path: Path) -> None:
         run_id = request_path.stem
@@ -96,12 +90,54 @@ class HarnessBackend:
             HarnessStatus.RUNNING.value,
             HarnessStatus.WAITING_APPROVAL.value,
         }
-        for summary in self.store.list_runs():
-            if summary.get("status") not in active_statuses:
+        for request_path in sorted(self.requests_dir().glob("*.json")):
+            run_id = request_path.stem
+            run_dir = self.store.runs_root / run_id
+            if not run_dir.exists():
                 continue
-            request_path = self.requests_dir() / f"{summary['run_id']}.json"
-            if request_path.exists():
+            try:
+                state = self.store.load(run_id)
+            except (OSError, TypeError, ValueError, KeyError):
+                # Let the Worker perform Checkpoint recovery and audit fail-closed checks.
                 self._launch_worker(request_path)
+            else:
+                if state.status.value not in active_statuses:
+                    continue
+                self._launch_worker(request_path)
+
+        revalidations = RevalidationManager(self.store)
+        for summary in self.store.list_runs():
+            run_id = summary["run_id"]
+            for record in revalidations.list(run_id):
+                if record.get("status") not in {"QUEUED", "RUNNING"}:
+                    continue
+                request_path = revalidations.request_path(
+                    run_id,
+                    str(record["revalidation_id"]),
+                )
+                if request_path.exists():
+                    self.launch_revalidation(request_path)
+
+    def launch_revalidation(self, request_path: Path) -> None:
+        if self.spawn_revalidation:
+            self.spawn_revalidation(request_path)
+            return
+        run_dir = request_path.parents[2]
+        log_path = run_dir / "revalidation-worker.log"
+        with log_path.open("ab") as log:
+            subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "guarded_harness.server.revalidation_worker",
+                    "--request",
+                    str(request_path),
+                ],
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
 
     def start_run(self, payload: RunCreate, run_id: str | None = None) -> str:
         actual = run_id or f"run_{uuid.uuid4().hex[:12]}"
@@ -163,12 +199,14 @@ class HarnessBackend:
                     "allowed": sorted(allowed_status),
                 },
             )
-        command_id = f"cmd_{idempotency_key}"
+        command_id = command_id_for(run_id, idempotency_key)
         command_dir = self.store.run_dir(run_id) / "commands"
         existing = [
             *command_dir.glob(f"{command_id}.json"),
             *command_dir.glob(f"{command_id}.processing"),
             *command_dir.glob(f"{command_id}.done"),
+            *command_dir.glob(f"{command_id}.failed"),
+            *command_dir.glob(f"{command_id}.error.json"),
         ]
         if existing:
             return command_id
@@ -193,12 +231,14 @@ def create_app(
     config: HarnessConfig | None = None,
     *,
     spawn_worker: Callable[[Path], None] | None = None,
+    spawn_revalidation: Callable[[Path], None] | None = None,
 ) -> FastAPI:
     workspace_root = Path(os.getenv("GUARDED_WORKSPACE", Path.cwd() / "workspace"))
     state_dir = Path(os.getenv("GUARDED_STATE_DIR", Path.cwd() / ".harness-state"))
     backend = HarnessBackend(
         config or HarnessConfig(workspace_root=workspace_root, state_dir=state_dir),
         spawn_worker=spawn_worker,
+        spawn_revalidation=spawn_revalidation,
     )
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -278,6 +318,13 @@ def create_app(
             raise HTTPException(status_code=404, detail="Audit not found")
         return FileResponse(path, media_type="application/x-ndjson", filename=f"{run_id}-audit.jsonl")
 
+    @app.get("/api/runs/{run_id}/audit/verify")
+    def verify_audit(run_id: str):
+        path = backend.store.run_dir(run_id) / "audit.jsonl"
+        if not path.exists():
+            raise HTTPException(status_code=404, detail="Audit not found")
+        return AuditLog(path).verify_details().to_dict()
+
     @app.get("/api/runs/{run_id}/events")
     async def events(
         run_id: str,
@@ -306,6 +353,70 @@ def create_app(
             raise HTTPException(status_code=404, detail="Artifact not found") from error
         return FileResponse(path)
 
+    @app.post("/api/runs/{run_id}/revalidations", status_code=202)
+    def create_revalidation(
+        run_id: str,
+        idempotency_key: str = Header(alias="Idempotency-Key"),
+    ):
+        if not idempotency_key:
+            raise HTTPException(status_code=422, detail="Idempotency-Key is required")
+        if len(idempotency_key) > 256:
+            raise HTTPException(
+                status_code=422,
+                detail="Idempotency-Key must not exceed 256 characters",
+            )
+        try:
+            state = backend.store.load(run_id)
+        except FileNotFoundError as error:
+            raise HTTPException(status_code=404, detail="Run not found") from error
+        if state.status.value != "COMPLETED":
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "SOURCE_RUN_NOT_COMPLETED",
+                    "current": state.status.value,
+                },
+            )
+        manager = RevalidationManager(backend.store)
+        with backend._lock:
+            try:
+                record, created = manager.create(state, idempotency_key)
+            except RuntimeError as error:
+                if str(error) == "REVALIDATION_IN_PROGRESS":
+                    raise HTTPException(
+                        status_code=409,
+                        detail={"code": "REVALIDATION_IN_PROGRESS"},
+                    ) from error
+                raise
+        if created:
+            backend.launch_revalidation(
+                manager.request_path(run_id, record["revalidation_id"])
+            )
+        return {
+            "revalidation_id": record["revalidation_id"],
+            "source_run_id": run_id,
+            "status": record["status"],
+        }
+
+    @app.get("/api/runs/{run_id}/revalidations")
+    def list_revalidations(run_id: str):
+        try:
+            backend.store.load(run_id)
+        except FileNotFoundError as error:
+            raise HTTPException(status_code=404, detail="Run not found") from error
+        return RevalidationManager(backend.store).list(run_id)
+
+    @app.get("/api/runs/{run_id}/revalidations/{revalidation_id}")
+    def get_revalidation(run_id: str, revalidation_id: str):
+        try:
+            backend.store.load(run_id)
+            return RevalidationManager(backend.store).load(run_id, revalidation_id)
+        except (FileNotFoundError, ValueError) as error:
+            raise HTTPException(
+                status_code=404,
+                detail="Revalidation not found",
+            ) from error
+
     @app.post("/api/runs/{run_id}/commands", response_model=CommandAccepted, status_code=202)
     def command(
         run_id: str,
@@ -314,6 +425,11 @@ def create_app(
     ):
         if not idempotency_key:
             raise HTTPException(status_code=422, detail="Idempotency-Key is required")
+        if len(idempotency_key) > 256:
+            raise HTTPException(
+                status_code=422,
+                detail="Idempotency-Key must not exceed 256 characters",
+            )
         command_id = backend.enqueue_command(run_id, payload, idempotency_key)
         return CommandAccepted(command_id=command_id, run_id=run_id)
 

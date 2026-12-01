@@ -10,3 +10,9 @@
 - 后端控制使用持久化命令队列；Worker 是 RunState 唯一写者。
 - 实时事件使用 REST + SSE，不使用 WebSocket。
 - Fake Model 是默认确定性验收路径；真实模型测试必须有凭据且可跳过。
+- State 是主恢复来源；损坏或缺失时自动回退最新有效 Checkpoint。
+- Checkpoint 新格式嵌入 SHA-256，旧格式继续读取。
+- Audit 链损坏时恢复 fail closed。
+- 单机 Worker 使用 `fcntl.flock` 单写者锁，不引入 Redis/Postgres。
+- Idempotency-Key 通过 SHA-256 转为 command ID，不直接进入文件路径。
+- COMPLETED Run 不可变；源码后续变化通过独立异步 revalidation 验证。

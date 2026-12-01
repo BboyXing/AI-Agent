@@ -25,4 +25,16 @@
 | T1 | Fake Model 离线确定性测试 | `evidence/pytest-q.txt`、`pytest-junit.xml` |
 | T2 | 可选真实模型 repair 测试 | `tests/test_real_model.py` |
 
+## 恢复与控制增强
+
+| ID | 实现 | 测试 |
+|---|---|---|
+| R1 | State 损坏后回退最新有效 Checkpoint | `backend_lab/tests/test_resilience_features.py` |
+| R2 | Audit 损坏时 fail closed | `backend_lab/tests/test_resilience_features.py` |
+| R3 | 单机单 Run Worker 独占锁 | `backend_lab/tests/test_worker_recovery.py` |
+| R4 | Cancel/processing 命令事务恢复 | `backend_lab/tests/test_resilience_features.py` |
+| R5 | 安全幂等 command ID | `backend_lab/tests/test_resilience_features.py` |
+| R6 | COMPLETED Run 异步 revalidation | `backend_lab/tests/test_resilience_features.py` |
+| R7 | Audit verify API | `backend_lab/tests/test_resilience_features.py` |
+
 完整运行证据见 `evidence/full-run/`。跨进程恢复证据见 `evidence/recovery/`。

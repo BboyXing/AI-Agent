@@ -60,6 +60,55 @@ class StateStore:
 
         return RunState.from_dict(read_json(self.state_path(run_id)))
 
+    def load_recoverable(self, run_id: str):
+        from .checkpoint import CheckpointManager
+        from .types import RunState
+
+        state_path = self.state_path(run_id)
+        if state_path.exists():
+            try:
+                state = RunState.from_dict(read_json(state_path))
+                if state.run_id != run_id:
+                    raise ValueError("State run_id does not match requested run")
+                return state, {"source": "state"}
+            except (OSError, TypeError, ValueError, KeyError) as error:
+                quarantine = self.run_dir(run_id) / "quarantine"
+                quarantine.mkdir(parents=True, exist_ok=True)
+                stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+                destination = quarantine / f"state-{stamp}.json"
+                try:
+                    state_path.replace(destination)
+                except OSError:
+                    destination = state_path
+                state_error = f"{type(error).__name__}: {error}"
+            else:
+                destination = None
+                state_error = None
+        else:
+            destination = None
+            state_error = "state.json does not exist"
+
+        checkpoints = CheckpointManager(self)
+        state, checkpoint_path = checkpoints.load_latest_valid(run_id)
+        atomic_write_json(state_path, state.to_dict())
+        recovery = {
+            "source": "checkpoint",
+            "checkpoint_path": str(checkpoint_path),
+            "quarantined_state_path": str(destination) if destination else None,
+            "state_error": state_error,
+        }
+        report_path = self.run_dir(run_id) / "recovery-report.json"
+        atomic_write_json(
+            report_path,
+            {
+                **recovery,
+                "run_id": run_id,
+                "recovered_at": datetime.now(timezone.utc).isoformat(),
+            },
+        )
+        recovery["report_path"] = str(report_path)
+        return state, recovery
+
     def save(self, state) -> Path:
         with self._lock:
             state.state_version += 1

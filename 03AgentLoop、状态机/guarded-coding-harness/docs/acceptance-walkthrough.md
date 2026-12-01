@@ -64,4 +64,28 @@ export WALKTHROUGH_ROOT=/tmp/guarded-token-walkthrough
 .venv/bin/pytest backend_lab/tests -q
 ```
 
+## 恢复与控制实验
+
+以下场景直接使用新的恢复、锁、命令事务、revalidation 和 Audit 代码：
+
+```bash
+.venv/bin/python scripts/backend_lab.py \
+  --lab-root "$WALKTHROUGH_ROOT" resilience checkpoint-recovery
+
+.venv/bin/python scripts/backend_lab.py \
+  --lab-root "$WALKTHROUGH_ROOT" resilience worker-lock
+
+.venv/bin/python scripts/backend_lab.py \
+  --lab-root "$WALKTHROUGH_ROOT" resilience cancel-recovery
+
+.venv/bin/python scripts/backend_lab.py \
+  --lab-root "$WALKTHROUGH_ROOT" resilience revalidation
+
+.venv/bin/python scripts/backend_lab.py \
+  --lab-root "$WALKTHROUGH_ROOT" resilience audit-verify
+```
+
+每个命令都会输出实际 observed 结果，并保存
+`$WALKTHROUGH_ROOT/resilience/{scenario}/experiment.json`。
+
 这条实战路线不启动前端，不监听端口，也不修改真实业务仓库。
