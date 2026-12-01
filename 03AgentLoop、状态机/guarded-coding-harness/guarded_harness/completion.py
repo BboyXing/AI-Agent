@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
 from typing import Any
 
 from .audit import AuditLog
@@ -149,6 +150,19 @@ class CompletionChecker:
                     continue
                 untracked_path = line[3:]
                 if not untracked_path:
+                    continue
+                if any(
+                    part
+                    in {
+                        "__pycache__",
+                        ".pytest_cache",
+                        "node_modules",
+                        "dist",
+                        ".harness-state",
+                        ".harness-runtime",
+                    }
+                    for part in Path(untracked_path).parts
+                ):
                     continue
                 self.sandbox.resolve_path(untracked_path, must_exist=True)
                 untracked_diff = self.sandbox.run_argv(
