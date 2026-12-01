@@ -7,5 +7,5 @@ index 67be85f..12799cc 100644
 +good
 diff --git a/__pycache__/test_app.cpython-315-pytest-9.2.0.pyc b/__pycache__/test_app.cpython-315-pytest-9.2.0.pyc
 new file mode 100644
-index 0000000..890f488
+index 0000000..9721cf3
 Binary files /dev/null and b/__pycache__/test_app.cpython-315-pytest-9.2.0.pyc differ

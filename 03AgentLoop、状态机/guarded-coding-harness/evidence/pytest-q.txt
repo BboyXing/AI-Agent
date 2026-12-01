@@ -1,5 +1,5 @@
-...............s..............                                           [100%]
+................................                                         [100%]
 
 command: uv run pytest -q
 exit_code: 0
-summary: tests=30 passed=29 skipped=1 failed=0
+summary: tests=32 passed=32 skipped=0 failed=0

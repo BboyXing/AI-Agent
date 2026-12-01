@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import threading
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -62,6 +63,10 @@ class StateStore:
     def save(self, state) -> Path:
         with self._lock:
             state.state_version += 1
+            now = datetime.now(timezone.utc).isoformat()
+            state.updated_at = now
+            if not state.created_at:
+                state.created_at = now
             path = self.state_path(state.run_id)
             atomic_write_json(path, state.to_dict())
             return path
@@ -78,11 +83,27 @@ class StateStore:
                         "status": data["status"],
                         "state_version": data["state_version"],
                         "stop_reason": data.get("stop_reason"),
+                        "created_at": data.get("created_at")
+                        or datetime.fromtimestamp(path.stat().st_ctime, timezone.utc).isoformat(),
+                        "updated_at": data.get("updated_at")
+                        or datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(),
                     }
                 )
             except (OSError, ValueError, KeyError):
                 continue
         return runs
+
+    def archive_run(self, run_id: str) -> Path:
+        with self._lock:
+            source = self.run_dir(run_id)
+            if not (source / "state.json").exists():
+                raise FileNotFoundError(run_id)
+            trash = self.root / "trash"
+            trash.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+            destination = trash / f"{stamp}-{run_id}"
+            source.replace(destination)
+            return destination
 
     def write_artifact(
         self,

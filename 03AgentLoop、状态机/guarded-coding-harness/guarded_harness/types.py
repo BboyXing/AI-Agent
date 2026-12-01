@@ -277,6 +277,8 @@ class RunState:
     task: str
     contract: TaskContract
     config: HarnessConfig
+    created_at: str = ""
+    updated_at: str = ""
     status: HarnessStatus = HarnessStatus.READY
     state_version: int = 0
     step: int = 0
@@ -303,6 +305,8 @@ class RunState:
             "task": self.task,
             "contract": self.contract.to_dict(),
             "config": self.config.to_dict(),
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
             "status": self.status.value,
             "state_version": self.state_version,
             "step": self.step,
@@ -331,6 +335,8 @@ class RunState:
             task=raw["task"],
             contract=TaskContract.from_dict(raw["contract"]),
             config=HarnessConfig.from_dict(raw["config"]),
+            created_at=raw.get("created_at", ""),
+            updated_at=raw.get("updated_at", ""),
             status=HarnessStatus(raw["status"]),
             state_version=int(raw["state_version"]),
             step=int(raw.get("step", 0)),

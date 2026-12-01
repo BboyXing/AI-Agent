@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from guarded_harness.audit import AuditLog
 from guarded_harness.server.app import create_app
 from guarded_harness.state_store import StateStore, workspace_revision
-from guarded_harness.types import HarnessStatus, RunState, TaskContract, TaskKind
+from guarded_harness.types import HarnessStatus, RunState, StopReason, TaskContract, TaskKind
 
 
 def make_client(config):
@@ -113,3 +113,47 @@ def test_audit_filter_export_and_snapshot(config):
     assert b"gate.rejected" in exported.content
     snapshot = client.get(f"/api/runs/{state.run_id}")
     assert snapshot.json()["run_id"] == state.run_id
+
+
+def test_delete_terminal_run_archives_complete_directory(config):
+    client, _ = make_client(config)
+    store = StateStore(config.state_dir)
+    state = RunState(
+        "delete-run",
+        "finished",
+        TaskContract(TaskKind.UNDERSTAND),
+        config,
+        status=HarnessStatus.COMPLETED,
+        stop_reason=StopReason.COMPLETED,
+    )
+    state.workspace_revision = workspace_revision(config.workspace_root)
+    store.save(state)
+    run_dir = store.run_dir(state.run_id)
+    assert (run_dir / "state.json").exists()
+
+    response = client.delete(f"/api/runs/{state.run_id}")
+    assert response.status_code == 200
+    assert response.json()["status"] == "archived"
+    assert not run_dir.exists()
+    archived = list((config.state_dir / "trash").glob(f"*-{state.run_id}"))
+    assert len(archived) == 1
+    assert (archived[0] / "state.json").exists()
+
+
+def test_delete_active_run_is_rejected(config):
+    client, _ = make_client(config)
+    store = StateStore(config.state_dir)
+    state = RunState(
+        "active-delete-run",
+        "active",
+        TaskContract(TaskKind.REPAIR),
+        config,
+        status=HarnessStatus.WAITING_APPROVAL,
+    )
+    state.workspace_revision = workspace_revision(config.workspace_root)
+    store.save(state)
+
+    response = client.delete(f"/api/runs/{state.run_id}")
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "RUN_ACTIVE"
+    assert (config.state_dir / "runs" / state.run_id / "state.json").exists()

@@ -4,6 +4,8 @@ export type RunSummary = {
   status: string;
   state_version: number;
   stop_reason?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
 };
 
 export type Evidence = {

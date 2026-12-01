@@ -24,8 +24,8 @@
 
 ## 最近验证
 
-- `uv run pytest -q`：30 tests，29 passed，1 skipped，0 failed。
-- 前端：1 test passed；TypeScript 通过；Vite production build 通过。
+- `uv run pytest -q`：32 tests，31 passed，1 skipped，0 failed。
+- 前端：2 tests passed；TypeScript 通过；Vite production build 通过。
 - 完整 Fake Model repair Run：`COMPLETED`。
 - 跨进程恢复：两个进程 PID 不同，最终 `COMPLETED`，write effect 数为 1。
 - 审计哈希链：完整运行与恢复运行均通过验证。

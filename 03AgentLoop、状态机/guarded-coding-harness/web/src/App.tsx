@@ -3,6 +3,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
   artifactUrl,
   createRun,
+  deleteRun,
   getAudit,
   getRun,
   listRuns,
@@ -24,6 +25,23 @@ const stateOrder = [
   "VALIDATING",
   "COMPLETED",
 ];
+const activeStatuses = new Set(["RUNNING", "WAITING_APPROVAL", "VALIDATING"]);
+
+type SortMode = "updated_desc" | "updated_asc" | "status" | "task";
+
+function sortRuns(rows: RunSummary[], mode: SortMode) {
+  return [...rows].sort((left, right) => {
+    if (mode === "status") {
+      return left.status.localeCompare(right.status) || left.task.localeCompare(right.task);
+    }
+    if (mode === "task") {
+      return left.task.localeCompare(right.task);
+    }
+    const leftTime = Date.parse(left.updated_at ?? left.created_at ?? "") || 0;
+    const rightTime = Date.parse(right.updated_at ?? right.created_at ?? "") || 0;
+    return mode === "updated_asc" ? leftTime - rightTime : rightTime - leftTime;
+  });
+}
 
 function formatTime(value: string) {
   return new Date(value).toLocaleTimeString([], {
@@ -69,12 +87,14 @@ export default function App() {
   const [profileName, setProfileName] = useState("unit");
   const [profileCommand, setProfileCommand] = useState("python -m pytest -q");
   const [auditQuery, setAuditQuery] = useState("");
+  const [sortMode, setSortMode] = useState<SortMode>("updated_desc");
+  const [deleteCandidate, setDeleteCandidate] = useState<RunSummary | null>(null);
 
   const refreshRuns = async () => {
     try {
       const rows = await listRuns();
       setRuns(rows);
-      if (!selectedId && rows[0]) setSelectedId(rows[0].run_id);
+      setSelectedId((current) => current ?? sortRuns(rows, "updated_desc")[0]?.run_id ?? null);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to load runs");
     }
@@ -134,6 +154,27 @@ export default function App() {
       JSON.stringify(item).toLowerCase().includes(query),
     );
   }, [audit, auditQuery]);
+
+  const orderedRuns = useMemo(() => sortRuns(runs, sortMode), [runs, sortMode]);
+
+  async function confirmDelete() {
+    if (!deleteCandidate) return;
+    try {
+      await deleteRun(deleteCandidate.run_id);
+      setRuns((current) => current.filter((item) => item.run_id !== deleteCandidate.run_id));
+      if (selectedId === deleteCandidate.run_id) {
+        setSelectedId(null);
+        setRun(null);
+        setAudit([]);
+      }
+      setDeleteCandidate(null);
+      setError(null);
+      await refreshRuns();
+    } catch (reason) {
+      setDeleteCandidate(null);
+      setError(reason instanceof Error ? reason.message : "Unable to delete run");
+    }
+  }
 
   async function startRun(event: FormEvent) {
     event.preventDefault();
@@ -238,22 +279,53 @@ export default function App() {
           <span>Runs</span>
           <span>{runs.length.toString().padStart(2, "0")}</span>
         </div>
+        <label className="run-sort">
+          <span>Sort</span>
+          <select
+            aria-label="Sort runs"
+            value={sortMode}
+            onChange={(event) => setSortMode(event.target.value as SortMode)}
+          >
+            <option value="updated_desc">Recently updated</option>
+            <option value="updated_asc">Oldest updated</option>
+            <option value="status">Status</option>
+            <option value="task">Task name</option>
+          </select>
+        </label>
         <nav className="run-list" aria-label="Runs">
-          {runs.map((item, index) => (
-            <button
-              type="button"
+          {orderedRuns.map((item, index) => (
+            <article
               key={item.run_id}
-              className={selectedId === item.run_id ? "selected" : ""}
-              onClick={() => setSelectedId(item.run_id)}
+              className={`run-row ${selectedId === item.run_id ? "selected" : ""}`}
             >
-              <span className="run-index">{String(index + 1).padStart(2, "0")}</span>
-              <span className="run-copy">
-                <strong>{item.task}</strong>
-                <small>
-                  {item.status} · v{item.state_version}
-                </small>
-              </span>
-            </button>
+              <button
+                type="button"
+                className="run-select"
+                onClick={() => setSelectedId(item.run_id)}
+              >
+                <span className="run-index">{String(index + 1).padStart(2, "0")}</span>
+                <span className="run-copy">
+                  <strong>{item.task}</strong>
+                  <small>
+                    {item.run_id} · {item.status} · v{item.state_version}
+                  </small>
+                </span>
+              </button>
+              <button
+                type="button"
+                className="run-delete"
+                aria-label={`Delete ${item.run_id}`}
+                title={
+                  activeStatuses.has(item.status)
+                    ? "Cancel or finish this run before deleting"
+                    : "Archive this run"
+                }
+                disabled={activeStatuses.has(item.status)}
+                onClick={() => setDeleteCandidate(item)}
+              >
+                Delete
+              </button>
+            </article>
           ))}
           {!runs.length && <p className="empty">No runs recorded yet.</p>}
         </nav>
@@ -517,6 +589,27 @@ export default function App() {
           </>
         )}
       </main>
+      {deleteCandidate && (
+        <div className="modal-backdrop" role="presentation">
+          <section className="delete-modal" role="dialog" aria-modal="true" aria-labelledby="delete-title">
+            <span className="eyebrow alert">ARCHIVE RUN</span>
+            <h2 id="delete-title">Delete this run?</h2>
+            <p>{deleteCandidate.task}</p>
+            <code>{deleteCandidate.run_id}</code>
+            <p className="modal-note">
+              State, checkpoints, artifacts and audit logs move to the local trash directory.
+            </p>
+            <div className="modal-actions">
+              <button type="button" onClick={() => setDeleteCandidate(null)}>
+                Cancel
+              </button>
+              <button className="danger-action" type="button" onClick={() => void confirmDelete()}>
+                Move to trash
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

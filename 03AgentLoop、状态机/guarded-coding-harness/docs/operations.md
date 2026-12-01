@@ -23,6 +23,13 @@ curl 'http://127.0.0.1:8000/api/runs/<run_id>/audit?tool_call_id=<call_id>'
 curl -OJ 'http://127.0.0.1:8000/api/runs/<run_id>/audit/export'
 ```
 
+## 管理 Run
+
+- 列表支持按最近更新、最早更新、状态和任务名排序。
+- `DELETE /api/runs/{run_id}` 将完整 Run 归档到 `{state_dir}/trash/`。
+- `RUNNING`、`WAITING_APPROVAL` 和 `VALIDATING` 禁止删除，必须先取消或完成。
+- 归档保留 State、Checkpoint、Audit 和 Artifact，可人工恢复。
+
 ## 审批
 
 控制台审批请求携带当前 `state_version`。命令写入持久化队列后才返回 `202`。

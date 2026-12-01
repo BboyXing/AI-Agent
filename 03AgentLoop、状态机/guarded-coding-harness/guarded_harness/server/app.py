@@ -182,6 +182,24 @@ def create_app(
         except FileNotFoundError as error:
             raise HTTPException(status_code=404, detail="Run not found") from error
 
+    @app.delete("/api/runs/{run_id}")
+    def delete_run(run_id: str):
+        try:
+            state = backend.store.load(run_id)
+        except FileNotFoundError as error:
+            raise HTTPException(status_code=404, detail="Run not found") from error
+        if state.status.value in {"RUNNING", "WAITING_APPROVAL", "VALIDATING"}:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "RUN_ACTIVE",
+                    "status": state.status.value,
+                    "message": "Cancel or finish the run before deleting it",
+                },
+            )
+        destination = backend.store.archive_run(run_id)
+        return {"run_id": run_id, "status": "archived", "archive_path": str(destination)}
+
     @app.get("/api/runs/{run_id}/audit")
     def get_audit(
         run_id: str,

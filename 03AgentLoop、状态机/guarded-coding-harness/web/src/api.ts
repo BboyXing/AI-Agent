@@ -28,6 +28,12 @@ export function getRun(runId: string): Promise<RunState> {
   return jsonRequest(`/api/runs/${encodeURIComponent(runId)}`);
 }
 
+export function deleteRun(runId: string): Promise<{ run_id: string; status: string }> {
+  return jsonRequest(`/api/runs/${encodeURIComponent(runId)}`, {
+    method: "DELETE",
+  });
+}
+
 export function getAudit(runId: string, afterSeq = 0): Promise<AuditItem[]> {
   return jsonRequest(`/api/runs/${encodeURIComponent(runId)}/audit?after_seq=${afterSeq}`);
 }

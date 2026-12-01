@@ -38,6 +38,8 @@ class RunSummary(BaseModel):
     status: str
     state_version: int
     stop_reason: str | None = None
+    created_at: str | None = None
+    updated_at: str | None = None
 
 
 class AuditItem(BaseModel):

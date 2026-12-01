@@ -112,7 +112,7 @@ corepack pnpm install
 corepack pnpm dev
 ```
 
-打开 `http://127.0.0.1:5173`。前端提供 Run 列表、状态机、预算、审批、执行步骤、Evidence、diff 和 Audit 决策链。前端只能发送 `approve`、`reject`、`cancel`、`resume` 和 `reconcile` 命令。
+打开 `http://127.0.0.1:5173`。前端提供 Run 列表、状态机、预算、审批、执行步骤、Evidence、diff 和 Audit 决策链。Run 列表可以按最近更新、最早更新、状态或任务名排序；删除操作会把完整 Run 移到状态目录下的 `trash/`，运行中的 Run 必须先取消或完成。前端只能发送 `approve`、`reject`、`cancel`、`resume` 和 `reconcile` 命令。
 
 Repair 表单可以配置验收 profile 和命令。例如 TypeScript 仓库使用：
 
