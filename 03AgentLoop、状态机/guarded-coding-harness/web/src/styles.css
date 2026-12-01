@@ -644,6 +644,128 @@ progress::-webkit-progress-value {
   font-size: 0.75rem;
 }
 
+.tool-audit-list {
+  display: grid;
+  gap: 12px;
+}
+
+.tool-audit-card {
+  padding: 15px;
+  background: #f0ece0;
+  border: 1px solid #d5d0c2;
+  border-left: 4px solid var(--teal);
+  border-radius: 3px;
+}
+
+.tool-audit-card > header {
+  display: flex;
+  gap: 15px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.tool-audit-card > header > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tool-audit-card > header strong {
+  font-size: 0.9rem;
+}
+
+.tool-audit-card > header code {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.67rem;
+  text-overflow: ellipsis;
+}
+
+.tool-audit-card details {
+  margin-top: 11px;
+}
+
+.tool-audit-card summary {
+  cursor: pointer;
+  color: var(--teal);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.tool-audit-card pre {
+  max-height: 220px;
+  overflow: auto;
+  padding: 11px;
+  color: #e6ecdf;
+  background: #1b2621;
+  border-radius: 3px;
+  font-size: 0.7rem;
+  white-space: pre-wrap;
+}
+
+.check-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 15px;
+}
+
+.check-columns h3 {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 0.64rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.check {
+  display: grid;
+  grid-template-columns: 42px 1fr;
+  gap: 3px 7px;
+  margin: 0;
+  padding: 7px 0;
+  border-bottom: 1px dashed #d0cbbe;
+  font-size: 0.72rem;
+}
+
+.check > span {
+  color: var(--teal);
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 0.58rem;
+  font-weight: 800;
+}
+
+.check.warn > span {
+  color: #a23514;
+}
+
+.check small {
+  grid-column: 2;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 0.61rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-event-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 13px;
+}
+
+.tool-event-line span {
+  padding: 3px 6px;
+  color: #536058;
+  background: #e2ded2;
+  border-radius: 999px;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 0.59rem;
+}
+
 .evidence-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
@@ -901,6 +1023,10 @@ td small {
   }
 
   .profile-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .check-columns {
     grid-template-columns: 1fr;
   }
 }

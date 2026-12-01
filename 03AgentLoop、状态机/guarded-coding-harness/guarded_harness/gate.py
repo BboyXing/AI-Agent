@@ -65,6 +65,7 @@ class Gate:
                 actor=actor,
             )
 
+        pre_checks: list[dict[str, Any]] = [{"name": "tool_registry", "ok": True}]
         try:
             arguments = spec.arguments_model.model_validate(call.arguments or {})
         except ValidationError as error:
@@ -82,6 +83,7 @@ class Gate:
                 digest=digest,
                 actor=actor,
             )
+        pre_checks.append({"name": "argument_schema", "ok": True})
 
         if state.budget_usage.tool_calls_used >= state.config.budget.max_tool_calls:
             return self._reject(
@@ -94,6 +96,14 @@ class Gate:
                 actor=actor,
             )
         state.budget_usage.tool_calls_used += 1
+        pre_checks.append(
+            {
+                "name": "tool_budget",
+                "ok": True,
+                "used": state.budget_usage.tool_calls_used,
+                "limit": state.config.budget.max_tool_calls,
+            }
+        )
 
         current_revision = workspace_revision(state.config.workspace_root)
         if state.workspace_revision and current_revision != state.workspace_revision:
@@ -124,6 +134,7 @@ class Gate:
                 state.pending_operation,
                 effect_digest=digest,
             )
+        pre_checks.append({"name": "workspace_revision", "ok": True})
 
         try:
             self._validate_sandbox(spec, arguments, state)
@@ -137,6 +148,7 @@ class Gate:
                 digest=digest,
                 actor=actor,
             )
+        pre_checks.append({"name": "sandbox_boundary", "ok": True})
 
         if spec.effect is EffectKind.WRITE:
             duplicate = state.effects.get(digest)
@@ -151,11 +163,20 @@ class Gate:
                     digest=digest,
                     actor=actor,
                 )
+        pre_checks.append({"name": "effect_ledger", "ok": True})
 
         if call.name != "final_answer":
             repeat_decision = self._check_repeated_call(state, digest, call)
             if repeat_decision is not None:
                 return repeat_decision
+            pre_checks.append(
+                {
+                    "name": "repeat_detector",
+                    "ok": True,
+                    "count": state.consecutive_call_count,
+                    "limit": self.repeated_call_limit,
+                }
+            )
 
         if spec.effect is EffectKind.WRITE:
             approval = self._matching_approval(state, digest)
@@ -168,6 +189,7 @@ class Gate:
                     current_revision,
                     digest,
                     actor,
+                    pre_checks,
                 )
             if approval.status == "rejected":
                 return self._finish_rejected_approval(state, call, digest, approval, actor)
@@ -212,6 +234,16 @@ class Gate:
             approval.status = "used"
             state.pending_operation = None
             state.status = HarnessStatus.RUNNING
+            pre_checks.append(
+                {
+                    "name": "approval",
+                    "ok": True,
+                    "decision": "approved",
+                    "operation_id": approval.operation_id,
+                }
+            )
+        else:
+            pre_checks.append({"name": "approval", "ok": True, "decision": "not_required"})
 
         effect = EffectRecord(
             digest=digest,
@@ -229,7 +261,11 @@ class Gate:
             rule=self._rule_for_effect(spec.effect),
             decision="allow",
             code="EXECUTING",
-            payload={"tool_name": call.name, "arguments": effect.arguments},
+            payload={
+                "tool_name": call.name,
+                "arguments": effect.arguments,
+                "pre_checks": pre_checks,
+            },
         )
 
         started = time.monotonic()
@@ -286,7 +322,25 @@ class Gate:
             decision="allow",
             code=code,
             duration_ms=round((time.monotonic() - started) * 1000),
-            payload={"tool_name": call.name, "content": content},
+            payload={
+                "tool_name": call.name,
+                "content": content,
+                "post_checks": [
+                    {"name": "handler", "ok": True},
+                    {
+                        "name": "effect_ledger_commit",
+                        "ok": effect.status == "COMMITTED",
+                        "status": effect.status,
+                    },
+                    {
+                        "name": "workspace_revision_update",
+                        "ok": bool(new_revision),
+                        "revision": new_revision,
+                    },
+                    {"name": "evidence_capture", "ok": True},
+                    {"name": "result_status", "ok": not command_failed, "code": code},
+                ],
+            },
         )
         return ToolResult(
             call.id,
@@ -306,11 +360,16 @@ class Gate:
         record.status = "approved"
         record.reason = reason
         record.actor = actor
+        tool_call_id = (
+            state.pending_operation.get("tool_call_id")
+            if state.pending_operation
+            else None
+        )
         state.status = HarnessStatus.RUNNING
         self._record(
             state,
             event="approval.approved",
-            tool_call_id=None,
+            tool_call_id=tool_call_id,
             actor=actor,
             rule="user_approval",
             decision="allow",
@@ -325,11 +384,16 @@ class Gate:
         record.status = "rejected"
         record.reason = reason
         record.actor = actor
+        tool_call_id = (
+            state.pending_operation.get("tool_call_id")
+            if state.pending_operation
+            else None
+        )
         state.status = HarnessStatus.RUNNING
         self._record(
             state,
             event="approval.rejected",
-            tool_call_id=None,
+            tool_call_id=tool_call_id,
             actor=actor,
             rule="user_approval",
             decision="deny",
@@ -387,6 +451,7 @@ class Gate:
         revision: str,
         digest: str,
         actor: str,
+        pre_checks: list[dict[str, Any]],
     ) -> ToolResult:
         operation_id = f"op_{digest[:16]}"
         record = ApprovalRecord(
@@ -414,7 +479,18 @@ class Gate:
             rule="write_approval",
             decision="confirm",
             code="APPROVAL_REQUIRED",
-            payload=state.pending_operation,
+            payload={
+                **state.pending_operation,
+                "pre_checks": [
+                    *pre_checks,
+                    {
+                        "name": "approval",
+                        "ok": False,
+                        "decision": "pending",
+                        "operation_id": operation_id,
+                    },
+                ],
+            },
         )
         return ToolResult(
             call.id,

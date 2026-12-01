@@ -30,6 +30,15 @@ curl -OJ 'http://127.0.0.1:8000/api/runs/<run_id>/audit/export'
 - `RUNNING`、`WAITING_APPROVAL` 和 `VALIDATING` 禁止删除，必须先取消或完成。
 - 归档保留 State、Checkpoint、Audit 和 Artifact，可人工恢复。
 
+## 检查一次 Tool Call
+
+页面 `Tool calls & gate checks` 按 `tool_call_id` 聚合事件：
+
+- Arguments：模型提交的规范化参数。
+- Before execution：参数 Schema、预算、workspace revision、Sandbox、effect ledger、重复动作和审批。
+- After execution：handler、effect commit、revision 更新、evidence capture 和结果状态。
+- Event sequence：`tool.executing`、`approval.*`、`tool.completed` 或 `tool.failed`。
+
 ## 审批
 
 控制台审批请求携带当前 `state_version`。命令写入持久化队列后才返回 `202`。

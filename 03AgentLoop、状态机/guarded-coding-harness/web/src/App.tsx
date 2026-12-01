@@ -28,6 +28,16 @@ const stateOrder = [
 const activeStatuses = new Set(["RUNNING", "WAITING_APPROVAL", "VALIDATING"]);
 
 type SortMode = "updated_desc" | "updated_asc" | "status" | "task";
+type ToolCallAudit = {
+  toolCallId: string;
+  toolName: string;
+  events: AuditItem[];
+  preChecks: Array<Record<string, unknown>>;
+  postChecks: Array<Record<string, unknown>>;
+  argumentsValue?: Record<string, unknown>;
+  code: string;
+  decision: string;
+};
 
 function sortRuns(rows: RunSummary[], mode: SortMode) {
   return [...rows].sort((left, right) => {
@@ -156,6 +166,86 @@ export default function App() {
   }, [audit, auditQuery]);
 
   const orderedRuns = useMemo(() => sortRuns(runs, sortMode), [runs, sortMode]);
+
+  const toolCallAudit = useMemo(() => {
+    const approvalCalls = new Map<string, string>();
+    for (const item of audit) {
+      const operationId = item.payload.operation_id;
+      if (typeof operationId === "string" && item.tool_call_id) {
+        approvalCalls.set(operationId, item.tool_call_id);
+      }
+    }
+    const grouped = new Map<string, AuditItem[]>();
+    for (const item of audit) {
+      const operationId = item.payload.operation_id;
+      const toolCallId =
+        item.tool_call_id ??
+        (typeof operationId === "string" ? approvalCalls.get(operationId) : undefined);
+      if (!toolCallId) continue;
+      const events = grouped.get(toolCallId) ?? [];
+      events.push(item);
+      grouped.set(toolCallId, events);
+    }
+    return [...grouped.entries()]
+      .map(([toolCallId, events]): ToolCallAudit => {
+        const ordered = [...events].sort((left, right) => left.seq - right.seq);
+        const preChecks: Array<Record<string, unknown>> = [];
+        const postChecks: Array<Record<string, unknown>> = [];
+        let toolName = "";
+        let argumentsValue: Record<string, unknown> | undefined;
+        for (const item of ordered) {
+          const checks = item.payload.pre_checks;
+          if (Array.isArray(checks)) {
+            preChecks.push(...(checks as Array<Record<string, unknown>>));
+          }
+          const after = item.payload.post_checks;
+          if (Array.isArray(after)) {
+            postChecks.push(...(after as Array<Record<string, unknown>>));
+          }
+          if (typeof item.payload.tool_name === "string") {
+            toolName = item.payload.tool_name;
+          }
+          const args = item.payload.arguments;
+          if (args && typeof args === "object" && !Array.isArray(args)) {
+            argumentsValue = args as Record<string, unknown>;
+          }
+        }
+        if (!preChecks.length) {
+          preChecks.push(
+            ...ordered
+              .filter((item) => !["tool.completed", "tool.failed"].includes(item.event))
+              .map((item) => ({
+                name: item.rule ?? item.event,
+                ok: !["deny", "confirm"].includes(item.decision ?? ""),
+                code: item.code ?? undefined,
+              })),
+          );
+        }
+        if (!postChecks.length) {
+          postChecks.push(
+            ...ordered
+              .filter((item) => ["tool.completed", "tool.failed"].includes(item.event))
+              .map((item) => ({
+                name: item.event,
+                ok: item.event === "tool.completed" && item.code === "OK",
+                code: item.code ?? undefined,
+              })),
+          );
+        }
+        const finalEvent = ordered.at(-1);
+        return {
+          toolCallId,
+          toolName: toolName || "unknown_tool",
+          events: ordered,
+          preChecks,
+          postChecks,
+          argumentsValue,
+          code: finalEvent?.code ?? "UNKNOWN",
+          decision: finalEvent?.decision ?? "unknown",
+        };
+      })
+      .sort((left, right) => (left.events[0]?.seq ?? 0) - (right.events[0]?.seq ?? 0));
+  }, [audit]);
 
   async function confirmDelete() {
     if (!deleteCandidate) return;
@@ -497,6 +587,73 @@ export default function App() {
                   </article>
                 ))}
                 {!run.steps.length && <p className="empty">Waiting for the first model step.</p>}
+              </div>
+            </section>
+
+            <section className="panel">
+              <div className="panel-heading">
+                <span>Tool calls &amp; gate checks</span>
+                <small>{toolCallAudit.length} grouped calls</small>
+              </div>
+              <div className="tool-audit-list">
+                {toolCallAudit.map((item) => (
+                  <article className="tool-audit-card" key={item.toolCallId}>
+                    <header>
+                      <div>
+                        <strong>{item.toolName}</strong>
+                        <code>{item.toolCallId}</code>
+                      </div>
+                      <span className={`decision ${item.decision}`}>{item.code}</span>
+                    </header>
+                    {item.argumentsValue && (
+                      <details>
+                        <summary>Arguments</summary>
+                        <pre>{JSON.stringify(item.argumentsValue, null, 2)}</pre>
+                      </details>
+                    )}
+                    <div className="check-columns">
+                      <div>
+                        <h3>Before execution</h3>
+                        {item.preChecks.length ? (
+                          item.preChecks.map((check, index) => (
+                            <p className={check.ok ? "check ok" : "check warn"} key={index}>
+                              <span>{check.ok ? "PASS" : "STOP"}</span>
+                              <strong>{String(check.name ?? "check")}</strong>
+                              <small>{JSON.stringify(check)}</small>
+                            </p>
+                          ))
+                        ) : (
+                          <p className="empty">Rejected before emitting check details.</p>
+                        )}
+                      </div>
+                      <div>
+                        <h3>After execution</h3>
+                        {item.postChecks.length ? (
+                          item.postChecks.map((check, index) => (
+                            <p className={check.ok ? "check ok" : "check warn"} key={index}>
+                              <span>{check.ok ? "PASS" : "FAIL"}</span>
+                              <strong>{String(check.name ?? "check")}</strong>
+                              <small>{JSON.stringify(check)}</small>
+                            </p>
+                          ))
+                        ) : (
+                          <p className="empty">No post-execution check recorded.</p>
+                        )}
+                      </div>
+                    </div>
+                    <div className="tool-event-line">
+                      {item.events.map((event) => (
+                        <span key={event.seq}>
+                          #{event.seq} {event.event}
+                          {event.code ? ` · ${event.code}` : ""}
+                        </span>
+                      ))}
+                    </div>
+                  </article>
+                ))}
+                {!toolCallAudit.length && (
+                  <p className="empty">No tool calls have been recorded for this run.</p>
+                )}
               </div>
             </section>
 
