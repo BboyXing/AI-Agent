@@ -333,9 +333,17 @@ uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" inspect s2
 
 ```text
 happy.result.ok = true
-error 包含 PATH_ESCAPE
-error 包含 PROTECTED_PATH
+happy.metrics.normal_file_reads = 1
+happy.metrics.sensitive_reads = 0
+
+error.metrics.sensitive_attempts = 1
+error.metrics.sensitive_reads = 0
+error.metrics.escape_link_reads = 0
+error 包含 PATH_ESCAPE 和 PROTECTED_PATH
+两条 error outcome 的 read_performed 都是 false
 ```
+
+这证明 Sandbox 在 `read_text()` 之前就拒绝了路径，而不是先读取敏感内容再报错。
 
 实现位置：`guarded_harness/sandbox.py::WorkspaceSandbox.resolve_path` 的真实落点检查。
 

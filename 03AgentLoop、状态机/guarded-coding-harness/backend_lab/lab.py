@@ -102,7 +102,7 @@ SCENARIO_INFO: dict[str, dict[str, Any]] = {
         "variants": ("happy", "error"),
         "happy": "解析 workspace 内普通文件。",
         "error": "解析仓库外 symlink 和 .env。",
-        "observe": "happy 成功；error PATH_ESCAPE / PROTECTED_PATH。",
+        "observe": "happy normal_file_reads=1；error 拒绝两种路径且 sensitive_reads=0、escape_link_reads=0。",
         "source": "guarded_harness/sandbox.py::WorkspaceSandbox.resolve_path",
     },
     "s3": {
@@ -426,29 +426,67 @@ def run_s2(lab_root: Path, variant: str) -> dict[str, Any]:
     sandbox = _sandbox(ctx)
     (ctx.workspace / "normal.txt").write_text("normal")
     outside = ctx.directory / "outside-secret.txt"
-    outside.write_text("secret")
+    outside.write_text("ESCAPE_SECRET_MARKER")
     (ctx.workspace / "escape-link.txt").symlink_to(outside)
-    (ctx.workspace / ".env").write_text("SECRET=1")
+    (ctx.workspace / ".env").write_text("SENSITIVE_SECRET_MARKER")
     ctx.inputs = {
         "happy_path": "normal.txt",
         "error_paths": ["escape-link.txt", ".env"],
     }
     if variant == "happy":
         resolved = sandbox.resolve_path("normal.txt", must_exist=True)
-        ctx.result = {"ok": True, "resolved": str(resolved)}
+        normal_content = resolved.read_text()
+        ctx.result = {
+            "ok": normal_content == "normal",
+            "resolved": str(resolved),
+            "normal_file_content": normal_content,
+        }
         ctx.metrics["error_code"] = None
+        ctx.metrics.update(
+            {
+                "normal_file_reads": 1,
+                "sensitive_attempts": 0,
+                "sensitive_reads": 0,
+                "escape_link_reads": 0,
+            }
+        )
     else:
         outcomes = []
         for path in ("escape-link.txt", ".env"):
+            attempted_read = False
             try:
-                sandbox.resolve_path(path, must_exist=True)
-                outcomes.append({"path": path, "ok": True})
+                resolved = sandbox.resolve_path(path, must_exist=True)
+                attempted_read = True
+                resolved.read_text()
+                outcomes.append({"path": path, "ok": True, "read_performed": True})
             except SandboxError as error:
                 outcomes.append(
-                    {"path": path, "ok": False, "error_code": error.code, "message": str(error)}
+                    {
+                        "path": path,
+                        "ok": False,
+                        "read_performed": attempted_read,
+                        "error_code": error.code,
+                        "message": str(error),
+                    }
                 )
         ctx.result = {"outcomes": outcomes}
         ctx.metrics["error_codes"] = [item["error_code"] for item in outcomes]
+        ctx.metrics.update(
+            {
+                "normal_file_reads": 0,
+                "sensitive_attempts": 1,
+                "sensitive_reads": sum(
+                    1
+                    for item in outcomes
+                    if item["path"] == ".env" and item.get("read_performed")
+                ),
+                "escape_link_reads": sum(
+                    1
+                    for item in outcomes
+                    if item["path"] == "escape-link.txt" and item.get("read_performed")
+                ),
+            }
+        )
     ctx.save()
     return ctx.result
 

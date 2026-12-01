@@ -78,6 +78,19 @@ def test_g4_approval_is_consumed_once(tmp_path: Path):
     assert error["metrics"]["target_content"] == "once"
 
 
+def test_s2_proves_sensitive_files_are_not_read(tmp_path: Path):
+    run_scenario(tmp_path, "s2", "happy")
+    run_scenario(tmp_path, "s2", "error")
+    happy = json.loads((tmp_path / "s2" / "happy" / "experiment.json").read_text())
+    error = json.loads((tmp_path / "s2" / "error" / "experiment.json").read_text())
+    assert happy["metrics"]["normal_file_reads"] == 1
+    assert happy["metrics"]["sensitive_reads"] == 0
+    assert error["metrics"]["sensitive_attempts"] == 1
+    assert error["metrics"]["sensitive_reads"] == 0
+    assert error["metrics"]["escape_link_reads"] == 0
+    assert all(not item["read_performed"] for item in error["result"]["outcomes"])
+
+
 def test_rerun_archives_existing_variant_without_escaping_lab_root(tmp_path: Path):
     run_scenario(tmp_path, "g1", "happy")
     original = tmp_path / "g1" / "happy" / "experiment.json"
