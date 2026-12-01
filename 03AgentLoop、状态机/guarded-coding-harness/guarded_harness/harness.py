@@ -25,6 +25,7 @@ from .types import (
     RunState,
     StopReason,
     TaskContract,
+    ToolResult,
 )
 
 
@@ -147,9 +148,22 @@ class GuardedHarness:
             approval = state.approvals.get(str(pending.get("operation_id")))
             if approval is None or approval.status == "pending":
                 return self._result(state)
-            state.status = HarnessStatus.RUNNING
-            state.stop_reason = None
-            state.pending_operation = None
+            replay_result = self._replay_approved_call(state, pending)
+            if state.status is not HarnessStatus.RUNNING:
+                return self._result(state)
+            self._persist_state_event(
+                state,
+                "approval.replayed",
+                "allow" if replay_result.ok else "deny",
+                "APPROVAL_REPLAYED",
+                payload={
+                    "operation_id": pending["operation_id"],
+                    "tool_call_id": pending["tool_call_id"],
+                    "tool_name": pending["tool_name"],
+                    "digest": pending["digest"],
+                    "result": replay_result.to_dict(),
+                },
+            )
         elif state.status is HarnessStatus.INTERRUPTED:
             state.status = HarnessStatus.RUNNING
             state.stop_reason = None
@@ -158,9 +172,56 @@ class GuardedHarness:
         self._persist_state_event(state, "run.resumed", "allow", "RESUMED")
         return self._execute(state)
 
+    def _replay_approved_call(
+        self,
+        state: RunState,
+        pending: dict[str, Any],
+    ) -> ToolResult:
+        call = ToolCall(
+            name=pending["tool_name"],
+            arguments=pending["arguments"],
+            id=pending["tool_call_id"],
+        )
+        state.status = HarnessStatus.RUNNING
+        state.stop_reason = None
+        result = self._gate(state).invoke(
+            state,
+            call,
+            actor="agent",
+            resumed_approval=True,
+        )
+        self._record_approval_replay(state, call.id, result)
+        return result
+
+    def _record_approval_replay(
+        self,
+        state: RunState,
+        tool_call_id: str,
+        result: ToolResult,
+    ) -> None:
+        observation = json.dumps(
+            result.to_dict(),
+            ensure_ascii=False,
+            default=str,
+        )
+        for steps in (state.steps, state.memory):
+            for item in reversed(steps):
+                if any(
+                    call.get("id") == tool_call_id
+                    for call in item.get("tool_calls", [])
+                ):
+                    item["observations"] = observation
+                    item["status"] = state.status.value
+                    item["approval_replay"] = {
+                        "tool_call_id": tool_call_id,
+                        "result": result.to_dict(),
+                    }
+                    break
+
     def cancel(self, run_id: str) -> None:
         self.cancel_event.set()
         state = self.store.load(run_id)
+        self.audit = AuditLog(self.store.run_dir(run_id) / "audit.jsonl")
         state.status = HarnessStatus.INTERRUPTED
         state.stop_reason = StopReason.USER_CANCELLED
         self._persist_state_event(state, "run.interrupted", "deny", "USER_CANCELLED", actor="user")
@@ -196,14 +257,27 @@ class GuardedHarness:
                 if record.status in {"pending", "approved"}:
                     record.status = "rejected"
                     record.reason = "Invalidated by workspace reconciliation"
+            for effect in state.effects.values():
+                effect.status = "INVALIDATED"
+                effect.code = "WORKSPACE_RECONCILED"
             state.evidence = []
+            state.memory = []
+            state.last_call_key = None
+            state.consecutive_call_count = 0
+            state.last_validation = None
+            state.final_answer = None
             state.workspace_revision = workspace_revision(self.config.workspace_root)
             state.status = HarnessStatus.RUNNING
             state.stop_reason = None
             state.pending_operation = None
             self._persist_state_event(
                 state, "run.reconciled", "allow", "ACCEPTED", actor="user",
-                payload={"reason": reason, "workspace_revision": state.workspace_revision},
+                payload={
+                    "reason": reason,
+                    "workspace_revision": state.workspace_revision,
+                    "invalidated_effects": len(state.effects),
+                    "model_memory_reset": True,
+                },
             )
         return self._result(state)
 

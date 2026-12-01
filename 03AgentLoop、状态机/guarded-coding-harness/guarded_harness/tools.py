@@ -69,7 +69,10 @@ class ToolSpec:
     path_fields: tuple[str, ...] = ()
     command_profile_field: str | None = None
 
-    def prompt_tool(self) -> Tool:
+    def prompt_tool(
+        self,
+        command_profiles: tuple[str, ...] = (),
+    ) -> Tool:
         schema = self.arguments_model.model_json_schema()
         properties = schema.get("properties", {})
         required = set(schema.get("required", []))
@@ -81,8 +84,25 @@ class ToolSpec:
             }
             if name not in required:
                 entry["nullable"] = True
+            if (
+                self.command_profile_field
+                and name == self.command_profile_field
+                and command_profiles
+            ):
+                entry["enum"] = list(command_profiles)
+                entry["description"] = (
+                    f"Configured command profile. Allowed values: "
+                    f"{', '.join(command_profiles)}."
+                )
             inputs[name] = entry
-        return _PromptTool(self.name, self.description, inputs)
+        description = self.description
+        if self.command_profile_field and command_profiles:
+            description = (
+                f"{description} Allowed "
+                f"{self.command_profile_field} values: "
+                f"{', '.join(command_profiles)}."
+            )
+        return _PromptTool(self.name, description, inputs)
 
 
 class _PromptTool(Tool):

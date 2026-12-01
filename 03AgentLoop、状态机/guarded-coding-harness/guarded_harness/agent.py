@@ -11,7 +11,7 @@ from smolagents.models import ChatMessage
 
 from .gate import Gate
 from .tools import ToolSpec
-from .types import RunState
+from .types import DecisionAction, RunState
 
 
 class GuardedToolCallingAgent(ToolCallingAgent):
@@ -21,7 +21,12 @@ class GuardedToolCallingAgent(ToolCallingAgent):
         self.specs = specs
         self.gate = gate
         self.run_state = state
-        super().__init__(tools=[spec.prompt_tool() for spec in specs.values()], model=model, **kwargs)
+        profiles = tuple(state.contract.test_profiles)
+        super().__init__(
+            tools=[spec.prompt_tool(profiles) for spec in specs.values()],
+            model=model,
+            **kwargs,
+        )
 
     def process_tool_calls(
         self, chat_message: ChatMessage, memory_step: ActionStep
@@ -51,6 +56,8 @@ class GuardedToolCallingAgent(ToolCallingAgent):
             )
             outputs.append(item)
             yield item
+            if result.action is DecisionAction.CONFIRM:
+                break
 
         memory_step.tool_calls = normalized_calls
         memory_step.observations = "\n".join(item.observation for item in outputs)

@@ -19,6 +19,14 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env", override=False)
 
 
+def pending_command_paths(command_dir: Path) -> list[Path]:
+    return [
+        path
+        for path in sorted(command_dir.glob("cmd_*.json"))
+        if not path.name.endswith(".error.json")
+    ]
+
+
 def build_model_from_environment():
     model_type = os.getenv("GUARDED_MODEL_TYPE", "").lower()
     model_id = os.getenv("GUARDED_MODEL_ID")
@@ -91,6 +99,10 @@ def run_worker(request_path: Path) -> None:
     config = HarnessConfig.from_dict(request["config"])
     contract = TaskContract.from_dict(request["contract"])
     store = StateStore(config.state_dir)
+    atomic_write_json(
+        store.run_dir(run_id) / "worker.json",
+        {"pid": os.getpid(), "request_path": str(request_path.resolve())},
+    )
     cancel_event = threading.Event()
     harness = GuardedHarness(build_model_from_environment(), config, cancel_event=cancel_event)
     state_path = store.state_path(run_id)
@@ -100,7 +112,7 @@ def run_worker(request_path: Path) -> None:
         command_dir = store.run_dir(run_id) / "commands"
         command_dir.mkdir(parents=True, exist_ok=True)
         while not stop_watcher.is_set():
-            for path in sorted(command_dir.glob("*.json")):
+            for path in pending_command_paths(command_dir):
                 try:
                     command = read_json(path)
                 except (OSError, ValueError):
@@ -141,7 +153,7 @@ def run_worker(request_path: Path) -> None:
             HarnessStatus.STOPPED,
         }:
             break
-        pending_commands = sorted(command_dir.glob("*.json"))
+        pending_commands = pending_command_paths(command_dir)
         if not pending_commands:
             if state.status is HarnessStatus.WAITING_APPROVAL:
                 time.sleep(0.2)
@@ -155,14 +167,15 @@ def run_worker(request_path: Path) -> None:
             process_command(harness, run_id, command)
             processing.replace(processing.with_suffix(".done"))
         except Exception as error:
+            command_id = str(command.get("command_id") or processing.stem)
             atomic_write_json(
-                processing.with_suffix(".error.json"),
+                command_dir / f"{command_id}.error.json",
                 {
-                    "command_id": command.get("command_id"),
+                    "command_id": command_id,
                     "error": f"{type(error).__name__}: {error}",
                 },
             )
-            processing.replace(processing.with_suffix(".failed"))
+            processing.replace(command_dir / f"{command_id}.failed")
     stop_watcher.set()
     watcher.join(timeout=1)
 

@@ -145,6 +145,15 @@ class CompletionChecker:
                 ("git", "status", "--porcelain", "--untracked-files=all"),
                 profile="harness_status",
             )
+            git_root_result = self.sandbox.run_argv(
+                ("git", "rev-parse", "--show-toplevel"),
+                profile="harness_git_root",
+            )
+            git_root = (
+                Path(git_root_result.stdout.strip())
+                if git_root_result.returncode == 0
+                else self.sandbox.workspace_root
+            )
             for line in untracked.stdout.splitlines():
                 if not line.startswith("?? "):
                     continue
@@ -164,9 +173,13 @@ class CompletionChecker:
                     for part in Path(untracked_path).parts
                 ):
                     continue
-                self.sandbox.resolve_path(untracked_path, must_exist=True)
+                candidate = (git_root / untracked_path).resolve()
+                resolved = self.sandbox.resolve_path(
+                    str(candidate),
+                    must_exist=True,
+                )
                 untracked_diff = self.sandbox.run_argv(
-                    ("git", "diff", "--no-index", "--", "/dev/null", untracked_path),
+                    ("git", "diff", "--no-index", "--", "/dev/null", str(resolved)),
                     profile="harness_untracked_diff",
                 )
                 diff_parts.append(untracked_diff.stdout + untracked_diff.stderr)

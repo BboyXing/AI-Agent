@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -14,8 +15,8 @@ from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from guarded_harness.audit import AuditLog
-from guarded_harness.state_store import StateStore, atomic_write_json
-from guarded_harness.types import HarnessConfig, TaskContract, TaskKind
+from guarded_harness.state_store import StateStore, atomic_write_json, read_json
+from guarded_harness.types import HarnessConfig, HarnessStatus, TaskContract, TaskKind
 
 from .events import stream_audit
 from .schemas import CommandAccepted, RunCommand, RunCreate, RunSummary
@@ -40,6 +41,68 @@ class HarnessBackend:
         path.mkdir(parents=True, exist_ok=True)
         return path
 
+    def _worker_marker(self, run_id: str) -> Path:
+        return self.store.run_dir(run_id) / "worker.json"
+
+    def _worker_is_alive(self, run_id: str) -> bool:
+        marker = self._worker_marker(run_id)
+        try:
+            pid = int(read_json(marker)["pid"])
+        except (FileNotFoundError, KeyError, OSError, TypeError, ValueError):
+            return False
+        process_status = subprocess.run(
+            ["ps", "-p", str(pid), "-o", "stat="],
+            text=True,
+            capture_output=True,
+            check=False,
+        ).stdout.strip()
+        if not process_status or "Z" in process_status:
+            return False
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return False
+        return True
+
+    def _launch_worker(self, request_path: Path) -> None:
+        run_id = request_path.stem
+        if self._worker_is_alive(run_id):
+            return
+        if self.spawn_worker:
+            self.spawn_worker(request_path)
+            return
+        log_path = self.store.run_dir(run_id) / "worker.log"
+        with log_path.open("ab") as log:
+            process = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "guarded_harness.server.worker",
+                    "--request",
+                    str(request_path),
+                ],
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        atomic_write_json(
+            self._worker_marker(run_id),
+            {"pid": process.pid, "request_path": str(request_path)},
+        )
+
+    def restore_active_workers(self) -> None:
+        active_statuses = {
+            HarnessStatus.RUNNING.value,
+            HarnessStatus.WAITING_APPROVAL.value,
+        }
+        for summary in self.store.list_runs():
+            if summary.get("status") not in active_statuses:
+                continue
+            request_path = self.requests_dir() / f"{summary['run_id']}.json"
+            if request_path.exists():
+                self._launch_worker(request_path)
+
     def start_run(self, payload: RunCreate, run_id: str | None = None) -> str:
         actual = run_id or f"run_{uuid.uuid4().hex[:12]}"
         contract = TaskContract(
@@ -61,22 +124,7 @@ class HarnessBackend:
                 "config": self.config.to_dict(),
             },
         )
-        if self.spawn_worker:
-            self.spawn_worker(request_path)
-        else:
-            subprocess.Popen(
-                [
-                    sys.executable,
-                    "-m",
-                    "guarded_harness.server.worker",
-                    "--request",
-                    str(request_path),
-                ],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
-            )
+        self._launch_worker(request_path)
         return actual
 
     def enqueue_command(
@@ -135,25 +183,9 @@ class HarnessBackend:
         }
         with self._lock:
             self.store.enqueue_command(run_id, command)
-        if payload.action == "resume" or payload.action == "reconcile":
-            request_path = self.requests_dir() / f"{run_id}.json"
-            if request_path.exists():
-                if self.spawn_worker:
-                    self.spawn_worker(request_path)
-                else:
-                    subprocess.Popen(
-                        [
-                            sys.executable,
-                            "-m",
-                            "guarded_harness.server.worker",
-                            "--request",
-                            str(request_path),
-                        ],
-                        stdin=subprocess.DEVNULL,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        start_new_session=True,
-                    )
+        request_path = self.requests_dir() / f"{run_id}.json"
+        if request_path.exists():
+            self._launch_worker(request_path)
         return command_id
 
 
@@ -168,7 +200,16 @@ def create_app(
         config or HarnessConfig(workspace_root=workspace_root, state_dir=state_dir),
         spawn_worker=spawn_worker,
     )
-    app = FastAPI(title="Guarded Coding Harness", version="0.1.0")
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        backend.restore_active_workers()
+        yield
+
+    app = FastAPI(
+        title="Guarded Coding Harness",
+        version="0.1.0",
+        lifespan=lifespan,
+    )
     app.state.backend = backend
 
     @app.post("/api/runs", response_model=dict, status_code=202)

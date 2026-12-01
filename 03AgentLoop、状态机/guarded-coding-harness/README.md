@@ -152,6 +152,10 @@ GET /api/runs/{run_id}/audit/export
 
 [Guarded Harness 后端验证手册](docs/backend-verification-manual.md)
 
+按一个 Token 修复故事逐步操作并比较正确/错误路径：
+
+[登录 Token 修复实战验收路线](docs/acceptance-walkthrough.md)
+
 ## 证据
 
 `evidence/` 由固定 Fake Model 生成：
@@ -161,3 +165,5 @@ GET /api/runs/{run_id}/audit/export
 - `full-run/audit.jsonl`：对应审计链。
 - `full-run/checkpoints/`：完整运行 Checkpoint。
 - `recovery/recovery-record.json`：两个真实进程之间的恢复摘要。
+- `real-deepseek-token-run/`：DeepSeek 在真实 `login_demo` 仓库完成的 Token 修复运行、
+  Audit、最终 Checkpoint、验收日志和 Diff。

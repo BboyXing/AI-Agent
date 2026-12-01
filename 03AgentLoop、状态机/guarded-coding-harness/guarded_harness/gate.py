@@ -51,7 +51,14 @@ class Gate:
         self.repeated_call_limit = repeated_call_limit
         self.cancel_event = cancel_event
 
-    def invoke(self, state: RunState, call: ToolCall, *, actor: str = "agent") -> ToolResult:
+    def invoke(
+        self,
+        state: RunState,
+        call: ToolCall,
+        *,
+        actor: str = "agent",
+        resumed_approval: bool = False,
+    ) -> ToolResult:
         spec = self.specs.get(call.name)
         digest = operation_digest(call.name, call.arguments)
         if spec is None:
@@ -84,26 +91,40 @@ class Gate:
                 actor=actor,
             )
         pre_checks.append({"name": "argument_schema", "ok": True})
+        digest = operation_digest(call.name, arguments.model_dump(mode="json"))
 
-        if state.budget_usage.tool_calls_used >= state.config.budget.max_tool_calls:
-            return self._reject(
-                state,
-                call,
-                code="BUDGET_EXCEEDED",
-                message="Tool call budget exhausted",
-                rule="tool_budget",
-                digest=digest,
-                actor=actor,
+        if resumed_approval:
+            pre_checks.append(
+                {
+                    "name": "tool_budget",
+                    "ok": True,
+                    "used": state.budget_usage.tool_calls_used,
+                    "limit": state.config.budget.max_tool_calls,
+                    "charged": False,
+                    "reason": "approval_resume",
+                }
             )
-        state.budget_usage.tool_calls_used += 1
-        pre_checks.append(
-            {
-                "name": "tool_budget",
-                "ok": True,
-                "used": state.budget_usage.tool_calls_used,
-                "limit": state.config.budget.max_tool_calls,
-            }
-        )
+        else:
+            if state.budget_usage.tool_calls_used >= state.config.budget.max_tool_calls:
+                return self._reject(
+                    state,
+                    call,
+                    code="BUDGET_EXCEEDED",
+                    message="Tool call budget exhausted",
+                    rule="tool_budget",
+                    digest=digest,
+                    actor=actor,
+                )
+            state.budget_usage.tool_calls_used += 1
+            pre_checks.append(
+                {
+                    "name": "tool_budget",
+                    "ok": True,
+                    "used": state.budget_usage.tool_calls_used,
+                    "limit": state.config.budget.max_tool_calls,
+                    "charged": True,
+                }
+            )
 
         current_revision = workspace_revision(state.config.workspace_root)
         if state.workspace_revision and current_revision != state.workspace_revision:
@@ -165,7 +186,7 @@ class Gate:
                 )
         pre_checks.append({"name": "effect_ledger", "ok": True})
 
-        if call.name != "final_answer":
+        if call.name != "final_answer" and not resumed_approval:
             repeat_decision = self._check_repeated_call(state, digest, call)
             if repeat_decision is not None:
                 return repeat_decision
@@ -175,6 +196,15 @@ class Gate:
                     "ok": True,
                     "count": state.consecutive_call_count,
                     "limit": self.repeated_call_limit,
+                }
+            )
+        elif resumed_approval:
+            pre_checks.append(
+                {
+                    "name": "repeat_detector",
+                    "ok": True,
+                    "skipped": True,
+                    "reason": "approval_resume",
                 }
             )
 
@@ -355,17 +385,21 @@ class Gate:
 
     def approve(self, state: RunState, operation_id: str, *, actor: str, reason: str | None) -> None:
         record = state.approvals.get(operation_id)
-        if record is None or record.status != "pending":
+        pending_operation_id = (
+            state.pending_operation.get("operation_id")
+            if state.pending_operation
+            else None
+        )
+        if (
+            record is None
+            or record.status != "pending"
+            or pending_operation_id != operation_id
+        ):
             raise KeyError(operation_id)
         record.status = "approved"
         record.reason = reason
         record.actor = actor
-        tool_call_id = (
-            state.pending_operation.get("tool_call_id")
-            if state.pending_operation
-            else None
-        )
-        state.status = HarnessStatus.RUNNING
+        tool_call_id = state.pending_operation.get("tool_call_id")
         self._record(
             state,
             event="approval.approved",
@@ -379,17 +413,21 @@ class Gate:
 
     def reject(self, state: RunState, operation_id: str, *, actor: str, reason: str) -> None:
         record = state.approvals.get(operation_id)
-        if record is None or record.status != "pending":
+        pending_operation_id = (
+            state.pending_operation.get("operation_id")
+            if state.pending_operation
+            else None
+        )
+        if (
+            record is None
+            or record.status != "pending"
+            or pending_operation_id != operation_id
+        ):
             raise KeyError(operation_id)
         record.status = "rejected"
         record.reason = reason
         record.actor = actor
-        tool_call_id = (
-            state.pending_operation.get("tool_call_id")
-            if state.pending_operation
-            else None
-        )
-        state.status = HarnessStatus.RUNNING
+        tool_call_id = state.pending_operation.get("tool_call_id")
         self._record(
             state,
             event="approval.rejected",
@@ -438,7 +476,8 @@ class Gate:
 
     def _matching_approval(self, state: RunState, digest: str) -> ApprovalRecord | None:
         for record in state.approvals.values():
-            if record.digest == digest:
+            normalized_digest = operation_digest(record.tool_name, record.arguments)
+            if record.digest == digest or normalized_digest == digest:
                 return record
         return None
 

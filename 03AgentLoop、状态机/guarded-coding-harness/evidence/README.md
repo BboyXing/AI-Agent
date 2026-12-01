@@ -11,6 +11,8 @@
 - `full-run/checkpoints/`：完整运行的安全边界 Checkpoint。
 - `recovery/recovery-record.json`：两个真实 Python 进程间的恢复摘要。
 - `recovery/before-process.json` 与 `resumed-process.json`：两次子进程的实际输出。
+- `real-deepseek-token-run/`：DeepSeek 修复 `login_demo` Token 漏洞的完整真实运行、
+  最终 State、Audit、Checkpoint、验收日志和 Diff。
 
 重新生成运行与恢复证据：
 

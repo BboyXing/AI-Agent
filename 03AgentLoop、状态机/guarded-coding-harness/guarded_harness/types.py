@@ -217,7 +217,13 @@ class EffectRecord:
     tool_name: str
     arguments: Any
     tool_call_id: str
-    status: Literal["EXECUTING", "COMMITTED", "FAILED", "UNKNOWN"] = "EXECUTING"
+    status: Literal[
+        "EXECUTING",
+        "COMMITTED",
+        "FAILED",
+        "UNKNOWN",
+        "INVALIDATED",
+    ] = "EXECUTING"
     result: Any = None
     code: str | None = None
     workspace_revision_before: str | None = None

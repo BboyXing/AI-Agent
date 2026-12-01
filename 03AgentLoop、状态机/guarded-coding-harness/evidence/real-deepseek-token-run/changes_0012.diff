@@ -1,0 +1,367 @@
+diff --git a/course_code/week03/3-1/login_demo/package.json b/course_code/week03/3-1/login_demo/package.json
+index 738b2e4..dad65b6 100644
+--- a/course_code/week03/3-1/login_demo/package.json
++++ b/course_code/week03/3-1/login_demo/package.json
+@@ -6,6 +6,7 @@
+   "scripts": {
+     "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
+     "build": "tsc -p tsconfig.json",
++    "test:token": "npm run build && node --test dist/utils/token.test.js",
+     "start": "node dist/server.js"
+   },
+   "dependencies": {
+diff --git a/course_code/week03/3-1/login_demo/src/utils/token.ts b/course_code/week03/3-1/login_demo/src/utils/token.ts
+index 6d5ce84..084ae05 100644
+--- a/course_code/week03/3-1/login_demo/src/utils/token.ts
++++ b/course_code/week03/3-1/login_demo/src/utils/token.ts
+@@ -1,21 +1,184 @@
+-import { AuthTokenPayload } from "../types/user";
++import { createHmac, timingSafeEqual } from "node:crypto";
++import { AuthTokenPayload, UserRecord } from "../types/user";
++
++const TOKEN_ALGORITHM = "HS256";
++const TOKEN_TYPE = "JWT";
++const SECRET_ENV = "TOKEN_SECRET";
++const TTL_ENV = "TOKEN_TTL_SECONDS";
++const MIN_SECRET_LENGTH = 32;
++const DEFAULT_TTL_SECONDS = 3600;
++
++export interface AccessTokenPayload extends AuthTokenPayload {
++  iat: number;
++  exp: number;
++}
++
++interface JwtHeader {
++  alg: string;
++  typ: string;
++}
++
++function base64UrlEncode(input: Buffer): string {
++  return input.toString("base64url");
++}
++
++function base64UrlDecode(input: string): Buffer {
++  return Buffer.from(input, "base64url");
++}
++
++function isNonEmptyString(value: unknown): value is string {
++  return typeof value === "string" && value.length > 0;
++}
++
++function isPlainObject(value: unknown): value is Record<string, unknown> {
++  return typeof value === "object" && value !== null && !Array.isArray(value);
++}
++
++export function getSecretKey(): Buffer {
++  const secret = process.env[SECRET_ENV];
++
++  if (!secret || secret.length < MIN_SECRET_LENGTH) {
++    throw new Error(
++      `${SECRET_ENV} must be configured with at least ${MIN_SECRET_LENGTH} characters`
++    );
++  }
++
++  return Buffer.from(secret, "utf8");
++}
++
++export function getTokenTtlSeconds(): number {
++  const raw = process.env[TTL_ENV];
++
++  if (raw === undefined || raw.trim() === "") {
++    return DEFAULT_TTL_SECONDS;
++  }
++
++  const parsed = Number(raw);
++
++  if (!Number.isFinite(parsed) || parsed <= 0 || !Number.isInteger(parsed)) {
++    throw new Error(`${TTL_ENV} must be a positive integer`);
++  }
++
++  return parsed;
++}
++
++function sign(data: string, key: Buffer): string {
++  return base64UrlEncode(createHmac("sha256", key).update(data, "utf8").digest());
++}
++
++function isValidRole(value: unknown): value is UserRecord["role"] {
++  return value === "admin" || value === "member";
++}
+ 
+ export function issueAccessToken(payload: AuthTokenPayload): string {
+-  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+-  return `demo-token.${encoded}`;
++  if (!isPlainObject(payload) || !isNonEmptyString(payload.userId) || !isValidRole(payload.role)) {
++    throw new Error("Invalid token payload");
++  }
++
++  const key = getSecretKey();
++  const ttl = getTokenTtlSeconds();
++  const issuedAt = Math.floor(Date.now() / 1000);
++
++  const header: JwtHeader = { alg: TOKEN_ALGORITHM, typ: TOKEN_TYPE };
++  const claims: AccessTokenPayload = {
++    userId: payload.userId,
++    role: payload.role,
++    iat: issuedAt,
++    exp: issuedAt + ttl
++  };
++
++  const encodedHeader = base64UrlEncode(Buffer.from(JSON.stringify(header), "utf8"));
++  const encodedPayload = base64UrlEncode(Buffer.from(JSON.stringify(claims), "utf8"));
++  const signingInput = `${encodedHeader}.${encodedPayload}`;
++  const signature = sign(signingInput, key);
++
++  return `${signingInput}.${signature}`;
+ }
+ 
+ export function parseAccessToken(token: string): AuthTokenPayload | null {
+-  if (!token.startsWith("demo-token.")) {
++  if (typeof token !== "string") {
++    return null;
++  }
++
++  const parts = token.split(".");
++
++  if (parts.length !== 3) {
++    return null;
++  }
++
++  const [encodedHeader, encodedPayload, signature] = parts;
++
++  if (!encodedHeader || !encodedPayload || !signature) {
+     return null;
+   }
+ 
+-  const encoded = token.replace("demo-token.", "");
++  let key: Buffer;
++  let expectedSignature: Buffer;
++  let actualSignature: Buffer;
++  let header: unknown;
++  let payload: unknown;
++
++  try {
++    key = getSecretKey();
++  } catch {
++    return null;
++  }
+ 
+   try {
+-    const json = Buffer.from(encoded, "base64url").toString("utf8");
+-    return JSON.parse(json) as AuthTokenPayload;
++    expectedSignature = Buffer.from(sign(`${encodedHeader}.${encodedPayload}`, key), "utf8");
++    actualSignature = Buffer.from(signature, "utf8");
+   } catch {
+     return null;
+   }
++
++  if (expectedSignature.length !== actualSignature.length) {
++    return null;
++  }
++
++  if (!timingSafeEqual(expectedSignature, actualSignature)) {
++    return null;
++  }
++
++  try {
++    header = JSON.parse(base64UrlDecode(encodedHeader).toString("utf8"));
++    payload = JSON.parse(base64UrlDecode(encodedPayload).toString("utf8"));
++  } catch {
++    return null;
++  }
++
++  if (!isPlainObject(header) || header.alg !== TOKEN_ALGORITHM || header.typ !== TOKEN_TYPE) {
++    return null;
++  }
++
++  if (!isPlainObject(payload)) {
++    return null;
++  }
++
++  const { userId, role, iat, exp } = payload as Record<string, unknown>;
++
++  if (!isNonEmptyString(userId) || !isValidRole(role)) {
++    return null;
++  }
++
++  if (typeof iat !== "number" || !Number.isFinite(iat) || !Number.isInteger(iat) || iat <= 0) {
++    return null;
++  }
++
++  if (typeof exp !== "number" || !Number.isFinite(exp) || !Number.isInteger(exp) || exp <= 0) {
++    return null;
++  }
++
++  if (exp <= iat) {
++    return null;
++  }
++
++  const nowSeconds = Math.floor(Date.now() / 1000);
++
++  if (nowSeconds >= exp) {
++    return null;
++  }
++
++  const claims: AuthTokenPayload = { userId, role };
++
++  return claims;
+ }
+diff --git "a/Users/jianxing/Desktop/\346\236\201\345\256\242\346\227\266\351\227\264/ai-agent-fullstack-training/course_code/week03/3-1/login_demo/src/utils/token.test.ts" "b/Users/jianxing/Desktop/\346\236\201\345\256\242\346\227\266\351\227\264/ai-agent-fullstack-training/course_code/week03/3-1/login_demo/src/utils/token.test.ts"
+new file mode 100644
+index 0000000..98f0a53
+--- /dev/null
++++ "b/Users/jianxing/Desktop/\346\236\201\345\256\242\346\227\266\351\227\264/ai-agent-fullstack-training/course_code/week03/3-1/login_demo/src/utils/token.test.ts"
+@@ -0,0 +1,153 @@
++import assert from "node:assert/strict";
++import { createHmac } from "node:crypto";
++import { test, beforeEach } from "node:test";
++import { issueAccessToken, parseAccessToken } from "./token";
++
++const VALID_SECRET = "test-secret-value-with-at-least-32-chars";
++
++function encode(input: string): string {
++  return Buffer.from(input, "utf8").toString("base64url");
++}
++
++function sign(data: string, secret: string): string {
++  return createHmac("sha256", Buffer.from(secret, "utf8")).update(data, "utf8").digest("base64url");
++}
++
++function buildToken(
++  header: unknown,
++  payload: unknown,
++  secret: string | null
++): string {
++  const encodedHeader = encode(JSON.stringify(header));
++  const encodedPayload = encode(JSON.stringify(payload));
++  const signingInput = `${encodedHeader}.${encodedPayload}`;
++  const signature = secret === null ? "" : sign(signingInput, secret);
++
++  return `${signingInput}.${signature}`;
++}
++
++beforeEach(() => {
++  process.env.TOKEN_SECRET = VALID_SECRET;
++  delete process.env.TOKEN_TTL_SECONDS;
++});
++
++test("issues a JWT-compatible HS256 token and round-trips it", () => {
++  const token = issueAccessToken({ userId: "u_1001", role: "member" });
++  const parts = token.split(".");
++
++  assert.equal(parts.length, 3);
++
++  const header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
++  assert.deepEqual(header, { alg: "HS256", typ: "JWT" });
++
++  const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
++  assert.equal(payload.userId, "u_1001");
++  assert.equal(payload.role, "member");
++  assert.equal(typeof payload.iat, "number");
++  assert.equal(typeof payload.exp, "number");
++  assert.equal(payload.exp - payload.iat, 3600);
++
++  const parsed = parseAccessToken(token);
++  assert.deepEqual(parsed, { userId: "u_1001", role: "member" });
++});
++
++test("honors TOKEN_TTL_SECONDS", () => {
++  process.env.TOKEN_TTL_SECONDS = "120";
++  const token = issueAccessToken({ userId: "u_1002", role: "admin" });
++  const payload = JSON.parse(
++    Buffer.from(token.split(".")[1], "base64url").toString("utf8")
++  );
++
++  assert.equal(payload.exp - payload.iat, 120);
++  assert.deepEqual(parseAccessToken(token), { userId: "u_1002", role: "admin" });
++});
++
++test("rejects a token whose payload was tampered with", () => {
++  const token = issueAccessToken({ userId: "u_1001", role: "member" });
++  const [header, , signature] = token.split(".");
++
++  const tamperedPayload = encode(
++    JSON.stringify({
++      userId: "u_1001",
++      role: "admin",
++      iat: 1,
++      exp: 9999999999
++    })
++  );
++
++  const tampered = `${header}.${tamperedPayload}.${signature}`;
++  assert.equal(parseAccessToken(tampered), null);
++});
++
++test("rejects a token signed with the wrong secret", () => {
++  const token = buildToken(
++    { alg: "HS256", typ: "JWT" },
++    { userId: "u_1001", role: "member", iat: 1, exp: 9999999999 },
++    "another-secret-value-with-32-plus-chars"
++  );
++
++  assert.equal(parseAccessToken(token), null);
++});
++
++test("rejects an expired token", () => {
++  const now = Math.floor(Date.now() / 1000);
++  const token = buildToken(
++    { alg: "HS256", typ: "JWT" },
++    { userId: "u_1001", role: "member", iat: now - 7200, exp: now - 3600 },
++    VALID_SECRET
++  );
++
++  assert.equal(parseAccessToken(token), null);
++});
++
++test("rejects malformed tokens", () => {
++  assert.equal(parseAccessToken(""), null);
++  assert.equal(parseAccessToken("not-a-token"), null);
++  assert.equal(parseAccessToken("a.b"), null);
++  assert.equal(parseAccessToken("a.b.c.d"), null);
++  assert.equal(parseAccessToken("demo-token.eyJ1c2VySWQiOiJ1XzEwMDEifQ"), null);
++
++  const valid = issueAccessToken({ userId: "u_1001", role: "member" });
++  const [header, payload] = valid.split(".");
++  assert.equal(parseAccessToken(`${header}.${payload}.`), null);
++  assert.equal(parseAccessToken(`${header}..${valid.split(".")[2]}`), null);
++
++  const badHeader = encode(JSON.stringify({ alg: "none", typ: "JWT" }));
++  const badHeaderToken = buildToken(
++    { alg: "none", typ: "JWT" },
++    { userId: "u_1001", role: "member", iat: 1, exp: 9999999999 },
++    VALID_SECRET
++  );
++  assert.equal(parseAccessToken(badHeaderToken), null);
++  assert.ok(badHeader.length > 0);
++
++  const badClaimsToken = buildToken(
++    { alg: "HS256", typ: "JWT" },
++    { userId: "u_1001", iat: 1, exp: 9999999999 },
++    VALID_SECRET
++  );
++  assert.equal(parseAccessToken(badClaimsToken), null);
++
++  const badRoleToken = buildToken(
++    { alg: "HS256", typ: "JWT" },
++    { userId: "u_1001", role: "superadmin", iat: 1, exp: 9999999999 },
++    VALID_SECRET
++  );
++  assert.equal(parseAccessToken(badRoleToken), null);
++});
++
++test("rejects issuing and parsing when TOKEN_SECRET is missing or too short", () => {
++  delete process.env.TOKEN_SECRET;
++  assert.throws(() => issueAccessToken({ userId: "u_1001", role: "member" }));
++  assert.equal(parseAccessToken("a.b.c"), null);
++
++  process.env.TOKEN_SECRET = "short-secret";
++  assert.throws(() => issueAccessToken({ userId: "u_1001", role: "member" }));
++
++  const validWithShortSecret = buildToken(
++    { alg: "HS256", typ: "JWT" },
++    { userId: "u_1001", role: "member", iat: 1, exp: 9999999999 },
++    "short-secret"
++  );
++  assert.equal(parseAccessToken(validWithShortSecret), null);
++});

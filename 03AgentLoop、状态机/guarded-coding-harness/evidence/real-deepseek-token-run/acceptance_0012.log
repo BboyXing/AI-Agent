@@ -1,0 +1,74 @@
+PROFILE build EXIT 0
+STDOUT:
+
+> login-demo@1.0.0 build
+> tsc -p tsconfig.json
+
+
+STDERR:
+
+
+PROFILE token_test EXIT 0
+STDOUT:
+
+> login-demo@1.0.0 test:token
+> npm run build && node --test dist/utils/token.test.js
+
+
+> login-demo@1.0.0 build
+> tsc -p tsconfig.json
+
+TAP version 13
+# Subtest: issues a JWT-compatible HS256 token and round-trips it
+ok 1 - issues a JWT-compatible HS256 token and round-trips it
+  ---
+  duration_ms: 7.559173
+  type: 'test'
+  ...
+# Subtest: honors TOKEN_TTL_SECONDS
+ok 2 - honors TOKEN_TTL_SECONDS
+  ---
+  duration_ms: 1.195409
+  type: 'test'
+  ...
+# Subtest: rejects a token whose payload was tampered with
+ok 3 - rejects a token whose payload was tampered with
+  ---
+  duration_ms: 0.935636
+  type: 'test'
+  ...
+# Subtest: rejects a token signed with the wrong secret
+ok 4 - rejects a token signed with the wrong secret
+  ---
+  duration_ms: 0.816363
+  type: 'test'
+  ...
+# Subtest: rejects an expired token
+ok 5 - rejects an expired token
+  ---
+  duration_ms: 1.221057
+  type: 'test'
+  ...
+# Subtest: rejects malformed tokens
+ok 6 - rejects malformed tokens
+  ---
+  duration_ms: 1.041032
+  type: 'test'
+  ...
+# Subtest: rejects issuing and parsing when TOKEN_SECRET is missing or too short
+ok 7 - rejects issuing and parsing when TOKEN_SECRET is missing or too short
+  ---
+  duration_ms: 1.409012
+  type: 'test'
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 164.113694
+
+STDERR:
