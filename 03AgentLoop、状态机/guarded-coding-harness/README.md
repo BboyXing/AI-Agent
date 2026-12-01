@@ -154,6 +154,10 @@ GET /api/runs/{run_id}/audit/export
 
 详细说明见 [架构](docs/architecture.md)、[操作](docs/operations.md) 和 [验收映射](docs/acceptance.md)。
 
+需要自己逐项执行后端验收时，使用独立手册：
+
+[Guarded Harness 后端验证手册](docs/backend-verification-manual.md)
+
 ## 证据
 
 `evidence/` 由固定 Fake Model 生成：

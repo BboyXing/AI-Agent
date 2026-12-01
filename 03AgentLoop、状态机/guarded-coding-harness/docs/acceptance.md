@@ -1,5 +1,8 @@
 # 验收映射
 
+逐项手工验证命令、预期结果和产物检查见
+[Guarded Harness 后端验证手册](backend-verification-manual.md)。
+
 | ID | 实现 | 测试 |
 |---|---|---|
 | G1 | Gate 参数模型与结构化错误 | `test_gate.py::test_g1_*` |
