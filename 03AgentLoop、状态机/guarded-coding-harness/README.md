@@ -35,6 +35,18 @@ uv run python scripts/capture_evidence.py
 
 `pytest` 会在系统临时目录自动创建 target workspace，不需要手工准备仓库。
 
+需要观察规则为什么生效时，使用后端实验台：
+
+```bash
+uv run python scripts/backend_lab.py list
+uv run python scripts/backend_lab.py explain g1
+uv run python scripts/backend_lab.py run g1 happy
+uv run python scripts/backend_lab.py run g1 error
+uv run python scripts/backend_lab.py inspect g1
+```
+
+实验台使用 `/tmp/guarded-harness-lab` 下的独立 workspace，不会修改业务仓库。
+
 如果要通过 Web 页面手动运行 Agent，需要一个真实的目标仓库：
 
 ```bash

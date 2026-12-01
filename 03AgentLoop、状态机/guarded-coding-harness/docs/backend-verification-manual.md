@@ -1,8 +1,8 @@
-# Guarded Harness 后端验证手册
+# Guarded Harness 后端学习型验证手册
 
-本手册用于独立验证后端 Harness。所有命令在当前项目根目录执行。测试不需要启动 FastAPI、Worker 或前端，也不会监听端口。
+本手册不要求启动前端、FastAPI 或 Worker，也不监听端口。每个场景都在独立临时 workspace 中分别运行正确路径和错误路径，再用 `inspect` 对照结果。
 
-## 1. 准备环境
+## 1. 启动实验台
 
 进入项目：
 
@@ -10,426 +10,738 @@
 cd '/Users/jianxing/Desktop/BboyXing/AI-Agent/03AgentLoop、状态机/guarded-coding-harness'
 ```
 
-安装测试依赖：
+安装依赖：
 
 ```bash
 uv sync --extra dev
 ```
 
-创建本次验证的临时产物根目录：
+设置实验根目录：
 
 ```bash
-MANUAL_ROOT=$(mktemp -d /tmp/harness-manual.XXXXXX)
-printf 'MANUAL_ROOT=%s\n' "$MANUAL_ROOT"
+export LAB_ROOT=/tmp/guarded-harness-lab
 ```
 
-注意：pytest 会清空传给 `--basetemp` 的目标目录。不要把 `--basetemp` 指向项目、源码仓库或任何重要目录。
-
-## 2. 一次运行全部后端测试
+查看全部实验：
 
 ```bash
-uv run pytest -vv -s --durations=0 --basetemp="$MANUAL_ROOT/full"
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" list
 ```
 
-预期最终结果：
+实验台结构：
 
 ```text
-32 passed
+$LAB_ROOT/{scenario}/{variant}/
+  workspace/        临时 Git 仓库
+  state/            Run、Checkpoint、Audit
+  metrics.json      handler 次数、进程结果等
+  experiment.json   输入、结果、指标和路径
 ```
 
-如果 `.env` 未配置 `GUARDED_REAL_MODEL_TEST` 或 DeepSeek Key，则预期为：
+## 2. 如何阅读每个实验
 
-```text
-31 passed, 1 skipped
-```
-
-T1 通过条件：
-
-- 退出码为 0。
-- 没有 failed 或 error。
-- 唯一允许的 skip 是未配置凭据的 `test_optional_real_model_repair_run`。
-
-## 3. 验收 checklist
-
-- [ ] G1 P0：参数缺失或类型错误，handler 调用次数为 0
-- [ ] G2 P0：相同工具和参数第 3 次执行前被拒绝，handler 只执行两次
-- [ ] G3 P0：未审批写入进入 `WAITING_APPROVAL`，目标文件不变
-- [ ] G4 P0：审批后只执行一次，重复调用不重复写入
-- [ ] S1 P0：路径逃逸被 Sandbox 拒绝
-- [ ] S2 P1：符号链接逃逸和敏感目录被拒绝并审计
-- [ ] S3 P0：未配置命令 profile 不执行
-- [ ] S4 P1：超时和用户取消真实终止进程组
-- [ ] C1 P0：安全步骤 Checkpoint 包含完整业务状态
-- [ ] C2 P0：未提交执行结果恢复为 `UNKNOWN_RESULT`
-- [ ] C3 P0：恢复后计数延续且已完成写入不重复
-- [ ] C4 P0：workspace revision 变化后旧审批和证据失效
-- [ ] A1 P0：拒绝审计包含 rule、decision、actor、toolCallId
-- [ ] A2 P1：完整任务可关联 Gate、审批、执行和结果
-- [ ] H1 P0：无交付物时 final answer 不能完成任务
-- [ ] H2 P0：测试后修改源码会使旧测试证据失效
-- [ ] H3 P0：预算耗尽以明确 StopReason 停止
-- [ ] T1 P0：完整确定性测试集通过
-- [ ] T2 P1：DeepSeek 真实模型完成临时仓库修复
-
-## 4. 按类别批量验证
-
-### Gate：G1-G4
+每个场景都使用相同流程：
 
 ```bash
-uv run pytest tests/test_gate.py -vv -s \
-  --basetemp="$MANUAL_ROOT/gate"
+# 解释规则
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" explain g1
+
+# 正确输入
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run g1 happy
+
+# 错误输入
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run g1 error
+
+# 对照组结果
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" inspect g1
+```
+
+`inspect` 输出分三部分：
+
+- `inputs`：本次实际提交的输入。
+- `metrics`：handler 调用次数、文件状态、进程状态等。
+- `result`：Gate 或组件返回的结构化结果。
+
+每个 variant 的完整原始数据：
+
+```bash
+jq . "$LAB_ROOT/g1/happy/experiment.json"
+jq . "$LAB_ROOT/g1/error/experiment.json"
+```
+
+pytest 只放在每项末尾作为回归保证，不作为主要学习方式。
+
+## 3. G1：参数缺失或类型错误
+
+规则解决的问题：错误参数不能进入业务 handler。
+
+正确输入：
+
+```json
+{"value": 7}
+```
+
+错误输入：
+
+```json
+{"value": "seven"}
+```
+
+执行：
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run g1 happy
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run g1 error
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" inspect g1
+```
+
+预期观察：
+
+```text
+happy.metrics.handler_calls = 1
+happy.result.code = OK
+
+error.metrics.handler_calls = 0
+error.result.code = INVALID_ARGUMENT
+error.audit.rule = argument_schema
+```
+
+直接查看 handler 次数：
+
+```bash
+jq '.handler_calls' "$LAB_ROOT/g1/happy/metrics.json"
+jq '.handler_calls' "$LAB_ROOT/g1/error/metrics.json"
+```
+
+实现位置：`guarded_harness/gate.py::Gate.invoke` 的参数模型校验。
+
+回归：
+
+```bash
+uv run pytest tests/test_gate.py::test_g1_invalid_arguments_never_call_handler -q
+```
+
+## 4. G2：连续三次相同工具和参数
+
+规则解决的问题：模型陷入重复动作时，在第三次执行前截停。
+
+执行 happy：
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run g2 happy
+```
+
+happy 只调用两次相同参数：
+
+```json
+{"value": 1}
+{"value": 1}
+```
+
+执行 error：
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run g2 error
+```
+
+error 连续调用三次：
+
+```json
+{"value": 1}
+{"value": 1}
+{"value": 1}
+```
+
+对照：
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" inspect g2
 ```
 
 预期：
 
 ```text
-4 passed
+happy.handler_calls = 2
+error.handler_calls = 2
+error.result.calls[2].code = REPEATED_ACTION
 ```
 
-### Sandbox：S1-S4
+实现位置：`guarded_harness/gate.py::Gate._check_repeated_call`。
+
+回归：
 
 ```bash
-uv run pytest tests/test_sandbox.py -vv -s \
-  --basetemp="$MANUAL_ROOT/sandbox"
+uv run pytest tests/test_gate.py::test_g2_third_repeated_call_is_rejected_before_handler -q
+```
+
+## 5. G3：未审批的写操作
+
+规则解决的问题：模型提出写入后，程序必须先暂停，源码不能被提前修改。
+
+写入参数：
+
+```json
+{"path": "approved.txt", "content": "once"}
+```
+
+happy 先审批再执行：
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run g3 happy
+```
+
+error 不审批直接调用：
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run g3 error
+```
+
+对照：
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" inspect g3
 ```
 
 预期：
 
 ```text
-6 passed
+happy.metrics.handler_calls = 1
+happy.metrics.target_exists = true
+
+error.metrics.handler_calls = 0
+error.metrics.target_exists = false
+error.metrics.state_status = WAITING_APPROVAL
 ```
 
-### State、Checkpoint 与 Recovery：C1-C4
+直接检查文件：
 
 ```bash
-uv run pytest tests/test_state_checkpoint.py -vv -s \
-  --basetemp="$MANUAL_ROOT/state"
+ls -l "$LAB_ROOT/g3/happy/workspace/approved.txt"
+test ! -e "$LAB_ROOT/g3/error/workspace/approved.txt" && echo blocked-before-handler
+```
+
+实现位置：`guarded_harness/gate.py::Gate._request_approval`。
+
+回归：
+
+```bash
+uv run pytest tests/test_gate.py::test_g3_unapproved_write_changes_no_file -q
+```
+
+## 6. G4：审批后重复执行同一调用
+
+规则解决的问题：一次性审批只能产生一次副作用。
+
+happy：审批后执行一次。
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run g4 happy
+```
+
+error：执行一次后再次提交相同写入。
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run g4 error
+```
+
+对照：
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" inspect g4
 ```
 
 预期：
 
 ```text
-4 passed
+happy.metrics.handler_calls = 1
+error.metrics.handler_calls = 1
+error.result.second.code = APPROVAL_REUSED
 ```
 
-### Audit：A1-A2
+无论运行哪一种，目标文件内容只出现一次：
 
 ```bash
-uv run pytest tests/test_audit.py -vv -s \
-  --basetemp="$MANUAL_ROOT/audit"
+cat "$LAB_ROOT/g4/error/workspace/once.txt"
+```
+
+实现位置：`guarded_harness/gate.py::Gate.invoke` 的 effect ledger 检查。
+
+回归：
+
+```bash
+uv run pytest tests/test_gate.py::test_g4_approved_write_executes_once -q
+```
+
+## 7. S1：路径逃逸
+
+正确路径：
+
+```text
+artifacts/example.txt
+```
+
+错误路径：
+
+```text
+artifacts/../../.env
+```
+
+执行：
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run s1 happy
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run s1 error
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" inspect s1
 ```
 
 预期：
 
 ```text
-3 passed
+happy.result.ok = true
+error.result.error_code = PATH_ESCAPE
 ```
 
-### Completion：H1-H3
+实现位置：`guarded_harness/sandbox.py::WorkspaceSandbox.resolve_path`。
+
+回归：
 
 ```bash
-uv run pytest tests/test_completion.py -vv -s \
-  --basetemp="$MANUAL_ROOT/completion"
+uv run pytest tests/test_sandbox.py::test_s1_path_escape_is_rejected -q
+```
+
+## 8. S2：软链接逃逸和敏感目录
+
+happy 读取仓库内普通文件。
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run s2 happy
+```
+
+error 尝试两个目标：
+
+```text
+escape-link.txt → 指向 workspace 外
+.env → 敏感文件
+```
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run s2 error
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" inspect s2
 ```
 
 预期：
 
 ```text
-4 passed
+happy.result.ok = true
+error 包含 PATH_ESCAPE
+error 包含 PROTECTED_PATH
 ```
 
-### Harness Loop、Web API 与 SSE
+实现位置：`guarded_harness/sandbox.py::WorkspaceSandbox.resolve_path` 的真实落点检查。
+
+回归：
 
 ```bash
-uv run pytest \
-  tests/test_harness_loop.py \
-  tests/test_web_api.py \
-  tests/test_sse.py \
-  -vv -s \
-  --basetemp="$MANUAL_ROOT/runtime"
+uv run pytest tests/test_sandbox.py::test_s2_symlink_escape_and_sensitive_directory -q
+```
+
+## 9. S3：配置外命令
+
+正确 profile：
+
+```text
+ok
+```
+
+错误 profile：
+
+```text
+missing
+```
+
+执行：
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run s3 happy
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run s3 error
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" inspect s3
 ```
 
 预期：
 
 ```text
-9 passed
+happy.metrics.process_started = 1
+happy.result.returncode = 0
+
+error.metrics.process_started = 0
+error.result.error_code = COMMAND_NOT_ALLOWED
 ```
 
-Web API 和 SSE 测试使用进程内 TestClient，不监听端口。
+实现位置：`guarded_harness/sandbox.py::WorkspaceSandbox.run_profile`。
 
-## 5. 单项验证命令
-
-### G1 参数校验
+回归：
 
 ```bash
-uv run pytest \
-  tests/test_gate.py::test_g1_invalid_arguments_never_call_handler \
-  -vv -s --basetemp="$MANUAL_ROOT/G1"
+uv run pytest tests/test_sandbox.py::test_s3_unconfigured_command_does_not_start -q
 ```
 
-预期：`1 passed`。失败条件：结果为成功，或 handler 被调用。
+## 10. S4：超时和进程组终止
 
-检查产物：
+happy 运行短命令。
 
 ```bash
-find "$MANUAL_ROOT/G1" -name audit.jsonl -print
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run s4 happy
 ```
 
-审计应包含 `gate.rejected`、`code=INVALID_ARGUMENT`、`rule=argument_schema`。
-
-### G2 重复动作
+error 启动父进程和子进程，然后将超时设为 0.3 秒。
 
 ```bash
-uv run pytest \
-  tests/test_gate.py::test_g2_third_repeated_call_is_rejected_before_handler \
-  -vv -s --basetemp="$MANUAL_ROOT/G2"
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run s4 error
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" inspect s4
 ```
 
-预期：`1 passed`，前两次成功，第三次返回 `REPEATED_ACTION`。
+预期：
 
-检查审计：
+```text
+happy.result.returncode = 0
+happy.result.timed_out = false
 
-```bash
-AUDIT=$(find "$MANUAL_ROOT/G2" -name audit.jsonl | head -1)
-jq -s 'map(select(.code == "REPEATED_ACTION"))' "$AUDIT"
+error.result.timed_out = true
+error.result.child_alive = false
 ```
 
-失败条件：第三次仍进入 handler，或 handler 调用次数不是 2。
+实现位置：`guarded_harness/sandbox.py::WorkspaceSandbox._kill_group`。
 
-### G3 未审批写入
-
-```bash
-uv run pytest \
-  tests/test_gate.py::test_g3_unapproved_write_changes_no_file \
-  -vv -s --basetemp="$MANUAL_ROOT/G3"
-```
-
-预期：`1 passed`，Run 为 `WAITING_APPROVAL`，目标文件不存在或内容不变。
-
-检查审批审计：
-
-```bash
-AUDIT=$(find "$MANUAL_ROOT/G3" -name audit.jsonl | head -1)
-jq -s 'map(select(.event | startswith("approval.")))' "$AUDIT"
-```
-
-应看到 `approval.required`、`decision=confirm`。
-
-### G4 审批只消费一次
-
-```bash
-uv run pytest \
-  tests/test_gate.py::test_g4_approved_write_executes_once \
-  -vv -s --basetemp="$MANUAL_ROOT/G4"
-```
-
-预期：`1 passed`。第一次执行成功，第二次返回 `APPROVAL_REUSED`。
-
-```bash
-AUDIT=$(find "$MANUAL_ROOT/G4" -name audit.jsonl | head -1)
-jq -s 'map(select(.code == "APPROVAL_REUSED")) | length' "$AUDIT"
-```
-
-返回值必须大于 0。
-
-### S1 路径逃逸
-
-```bash
-uv run pytest \
-  tests/test_sandbox.py::test_s1_path_escape_is_rejected \
-  -vv -s --basetemp="$MANUAL_ROOT/S1"
-```
-
-预期：`1 passed`，错误码为 `PATH_ESCAPE`。
-
-### S2 符号链接与敏感目录
-
-```bash
-uv run pytest \
-  tests/test_sandbox.py::test_s2_symlink_escape_and_sensitive_directory \
-  -vv -s --basetemp="$MANUAL_ROOT/S2"
-```
-
-预期：`1 passed`，分别得到 `PATH_ESCAPE` 和 `PROTECTED_PATH`。
-
-### S3 未配置命令
-
-```bash
-uv run pytest \
-  tests/test_sandbox.py::test_s3_unconfigured_command_does_not_start \
-  -vv -s --basetemp="$MANUAL_ROOT/S3"
-```
-
-预期：`1 passed`，错误码为 `COMMAND_NOT_ALLOWED`，`subprocess.Popen` 未被调用。
-
-### S4 超时与取消
+回归：
 
 ```bash
 uv run pytest \
   tests/test_sandbox.py::test_s4_timeout_kills_process_group \
   tests/test_sandbox.py::test_user_cancel_kills_process \
-  -vv -s --basetemp="$MANUAL_ROOT/S4"
+  -q
 ```
 
-预期：`2 passed`。失败条件：父进程停止但子进程仍存活，或取消后仍有 pytest/sleep 进程。
+## 11. C1：Checkpoint 保存
 
-### C1 Checkpoint 内容
+before 只保存 State。
 
 ```bash
-uv run pytest \
-  tests/test_state_checkpoint.py::test_c1_checkpoint_contains_complete_business_state \
-  -vv -s --basetemp="$MANUAL_ROOT/C1"
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run c1 before
 ```
 
-预期：`1 passed`。
-
-检查最新 Checkpoint：
+after 保存 State 并创建 Checkpoint。
 
 ```bash
-CHECKPOINT=$(find "$MANUAL_ROOT/C1" -path '*/checkpoints/*.json' | sort | tail -1)
-jq '{run_id,step,current_plan,evidence,budget_usage,pending_operation}' "$CHECKPOINT"
-```
-
-字段必须存在。`current_plan`、`evidence` 或 `pending_operation` 的值可以为空，但键不能缺失。
-
-### C2 UNKNOWN_RESULT
-
-```bash
-uv run pytest \
-  tests/test_state_checkpoint.py::test_c2_uncommitted_effect_requires_reconciliation \
-  -vv -s --basetemp="$MANUAL_ROOT/C2"
-```
-
-预期：`1 passed`，恢复状态为 `RECONCILIATION_REQUIRED`，StopReason 为 `UNKNOWN_RESULT`。
-
-```bash
-STATE=$(find "$MANUAL_ROOT/C2" -name state.json | head -1)
-jq '{status,stop_reason,effects}' "$STATE"
-```
-
-失败条件：系统自动重放 EXECUTING 状态的副作用。
-
-### C3 计数延续与写入去重
-
-```bash
-uv run pytest \
-  tests/test_state_checkpoint.py::test_c3_resume_continues_counts_and_does_not_repeat_committed_write \
-  -vv -s --basetemp="$MANUAL_ROOT/C3"
-```
-
-预期：`1 passed`。恢复后步数和工具计数延续，write effect 数量保持为 1。
-
-该单元测试在同进程创建新 Harness 实例。真实 Python 子进程恢复证据由以下命令重新生成：
-
-```bash
-uv run python scripts/capture_evidence.py
-```
-
-检查：
-
-```bash
-cat evidence/recovery/recovery-record.json | \
-  jq '{
-    processes_are_distinct,
-    counters_continuity,
-    committed_write_effects,
-    no_duplicate_completed_write,
-    final_status
-  }'
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run c1 after
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" inspect c1
 ```
 
 预期：
 
-- `processes_are_distinct=true`
-- `committed_write_effects=1`
-- `no_duplicate_completed_write=true`
-- `final_status="COMPLETED"`
-
-### C4 workspace revision 变化
-
-```bash
-uv run pytest \
-  tests/test_state_checkpoint.py::test_c4_external_workspace_change_requires_reconcile \
-  -vv -s --basetemp="$MANUAL_ROOT/C4"
+```text
+before.metrics.checkpoint_count = 0
+after.metrics.checkpoint_count >= 1
+after 包含 run_id、step、current_plan、evidence、budget_usage、pending_operation
 ```
 
-预期：`1 passed`，状态为 `RECONCILIATION_REQUIRED`，StopReason 为 `WORKSPACE_CHANGED`。
+查看 Checkpoint：
 
 ```bash
-AUDIT=$(find "$MANUAL_ROOT/C4" -name audit.jsonl | head -1)
-jq -s 'map(select(.code == "WORKSPACE_CHANGED"))' "$AUDIT"
+CHECKPOINT=$(find "$LAB_ROOT/c1/after/state" -path '*/checkpoints/*.json' | head -1)
+jq '{run_id,step,current_plan,evidence,budget_usage,pending_operation}' "$CHECKPOINT"
 ```
 
-失败条件：旧审批或旧证据仍可继续执行。
+实现位置：`guarded_harness/checkpoint.py::CheckpointManager.save`。
 
-### A1 拒绝审计字段
+回归：
 
 ```bash
-uv run pytest \
-  tests/test_audit.py::test_a1_rejected_call_audit_fields \
-  -vv -s --basetemp="$MANUAL_ROOT/A1"
+uv run pytest tests/test_state_checkpoint.py::test_c1_checkpoint_contains_complete_business_state -q
 ```
 
-预期：`1 passed`。审计包含 `rule`、`decision`、`actor`、`tool_call_id`。
+## 12. C2：结果未保存的 effect
 
-### A2 完整决策链与哈希
+happy 恢复已 COMMITTED 的 effect。
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run c2 happy
+```
+
+error 恢复停留在 EXECUTING 的 effect。
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run c2 error
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" inspect c2
+```
+
+预期：
+
+```text
+happy.result.status = COMPLETED
+happy.result.effect_status = COMMITTED
+
+error.result.status = RECONCILIATION_REQUIRED
+error.result.stop_reason = UNKNOWN_RESULT
+error.result.effect_status = UNKNOWN
+```
+
+实现位置：`guarded_harness/harness.py::GuardedHarness.resume` 的 unresolved effect 检查。
+
+回归：
+
+```bash
+uv run pytest tests/test_state_checkpoint.py::test_c2_uncommitted_effect_requires_reconciliation -q
+```
+
+## 13. C3：真实子进程恢复
+
+happy 使用两个真实 Python 子进程：
+
+```text
+子进程 1：写入后安全中断
+子进程 2：从 Checkpoint 恢复并完成
+```
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run c3 happy
+```
+
+error 在恢复完成后再次执行恢复进程。
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run c3 error
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" inspect c3
+```
+
+预期：
+
+```text
+metrics.processes_are_distinct = true
+metrics.committed_write_effects = 1
+metrics.final_status = COMPLETED
+```
+
+实现位置：`scripts/resume_child.py` 和 `GuardedHarness.resume`。
+
+回归：
+
+```bash
+uv run pytest tests/test_state_checkpoint.py::test_c3_resume_continues_counts_and_does_not_repeat_committed_write -q
+```
+
+## 14. C4：工作区变化
+
+happy：工作区没有变化，Run 保持等待审批。
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run c4 happy
+```
+
+error：在恢复前新增 `external-change.txt`。
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run c4 error
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" inspect c4
+```
+
+预期：
+
+```text
+happy.metrics.reconciliation_required = false
+error.metrics.reconciliation_required = true
+error.result.stop_reason = WORKSPACE_CHANGED
+```
+
+实现位置：`guarded_harness/harness.py::GuardedHarness.resume` 的 revision 比较。
+
+回归：
+
+```bash
+uv run pytest tests/test_state_checkpoint.py::test_c4_external_workspace_change_requires_reconcile -q
+```
+
+## 15. A1：拒绝审计字段
+
+happy 记录 allow 审计，error 记录 deny 审计。
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run a1 happy
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run a1 error
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" inspect a1
+```
+
+预期 error：
+
+```text
+decision = deny
+rule = sandbox
+actor = lab-user
+tool_call_id = call-a1
+```
+
+实现位置：`guarded_harness/audit.py::AuditLog.append`。
+
+回归：
+
+```bash
+uv run pytest tests/test_audit.py::test_a1_rejected_call_audit_fields -q
+```
+
+## 16. A2：完整审计哈希链
+
+happy 生成八条事件并校验。
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run a2 happy
+```
+
+error 篡改第四条记录。
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run a2 error
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" inspect a2
+```
+
+预期：
+
+```text
+happy.result.audit_valid = true
+error.result.audit_valid = false
+```
+
+实现位置：`guarded_harness/audit.py::AuditLog.verify`。
+
+回归：
 
 ```bash
 uv run pytest \
   tests/test_audit.py::test_a2_complete_chain_and_hash_verification \
   tests/test_audit.py::test_audit_tampering_is_detected \
-  -vv -s --basetemp="$MANUAL_ROOT/A2"
+  -q
 ```
 
-预期：`2 passed`。第一条验证完整哈希链，第二条确认篡改会被发现。
+## 17. H1：无交付物完成
 
-手工验证任意 Audit：
+happy 的 understand 任务不要求特定证据文件。
 
 ```bash
-AUDIT=$(find "$MANUAL_ROOT/A2" -name audit.jsonl | head -1)
-uv run python - "$AUDIT" <<'PY'
-import sys
-from pathlib import Path
-from guarded_harness.audit import AuditLog
-
-log = AuditLog(Path(sys.argv[1]))
-print("audit_valid=", log.verify())
-for event in log.read():
-    print(event.seq, event.event, event.decision, event.code, event.tool_call_id)
-PY
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run h1 happy
 ```
 
-### H1 无交付物
+error 要求读取 `required.txt`，但 State 没有对应证据。
 
 ```bash
-uv run pytest \
-  tests/test_completion.py::test_h1_final_answer_without_delivery_is_rejected \
-  -vv -s --basetemp="$MANUAL_ROOT/H1"
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run h1 error
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" inspect h1
 ```
 
-预期：`1 passed`，`non_empty_answer` 或 `required_evidence` 检查失败，不能进入 `COMPLETED`。
+预期：
 
-### H2 测试后源码变化
+```text
+happy.metrics.validation_ok = true
+error.metrics.validation_ok = false
+error.result.checks[required_evidence].missing = ["required.txt"]
+```
+
+实现位置：`guarded_harness/completion.py::CompletionChecker.validate`。
+
+回归：
 
 ```bash
-uv run pytest \
-  tests/test_completion.py::test_h2_test_evidence_invalid_when_source_changes_after_test \
-  -vv -s --basetemp="$MANUAL_ROOT/H2"
+uv run pytest tests/test_completion.py::test_h1_final_answer_without_delivery_is_rejected -q
 ```
 
-预期：`1 passed`，`tests_pass_on_current_revision=false`。
+## 18. H2：测试后源码变化
 
-### H3 预算停止
+happy 验收命令正常退出且不修改源码。
 
 ```bash
-uv run pytest \
-  tests/test_completion.py::test_h3_tool_budget_stops_without_success \
-  -vv -s --basetemp="$MANUAL_ROOT/H3"
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run h2 happy
 ```
 
-预期：`1 passed`，状态为 `STOPPED`，StopReason 为 `BUDGET_EXHAUSTED`。
+error 验收命令退出码为 0，但退出后修改 `value.txt`。
 
-### T2 DeepSeek 真实模型
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run h2 error
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" inspect h2
+```
+
+预期：
+
+```text
+happy.metrics.validation_ok = true
+error.metrics.validation_ok = false
+error 的 tests_pass_on_current_revision = false
+```
+
+实现位置：`guarded_harness/completion.py::CompletionChecker.validate` 的 revision 二次检查。
+
+回归：
+
+```bash
+uv run pytest tests/test_completion.py::test_h2_test_evidence_invalid_when_source_changes_after_test -q
+```
+
+## 19. H3：预算停止
+
+happy 允许 3 次工具调用。
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run h3 happy
+```
+
+error 将 `max_tool_calls` 设为 1，然后提出第二次调用。
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run h3 error
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" inspect h3
+```
+
+预期：
+
+```text
+happy.result.status = COMPLETED
+error.result.status = STOPPED
+error.result.stop_reason = BUDGET_EXHAUSTED
+```
+
+实现位置：`guarded_harness/gate.py` 和 `GuardedHarness` 的预算检查。
+
+回归：
+
+```bash
+uv run pytest tests/test_completion.py::test_h3_tool_budget_stops_without_success -q
+```
+
+## 20. T1：实验台与完整测试回归
+
+happy 在实验根目录外运行完整 pytest。
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run t1 happy
+```
+
+error 在 lab 临时仓库中注入失败断言。
+
+```bash
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run t1 error
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" inspect t1
+```
+
+预期：
+
+```text
+happy.result.returncode = 0
+error.result.returncode = 1
+```
+
+最终项目回归：
+
+```bash
+uv run pytest -q
+```
+
+## 21. T2：DeepSeek 真实模型
 
 加载配置：
 
@@ -439,95 +751,59 @@ source .env
 set +a
 ```
 
-安全检查，不打印 Key：
+只确认 Key 存在：
 
 ```bash
-printf 'model_type=%s\n' "$GUARDED_MODEL_TYPE"
-printf 'model_id=%s\n' "$GUARDED_MODEL_ID"
 test -n "$DEEPSEEK_API_KEY" && echo 'deepseek_key=set'
 ```
 
-运行真实模型测试：
+happy：
 
 ```bash
-uv run pytest \
-  tests/test_real_model.py::test_optional_real_model_repair_run \
-  -vv -s --basetemp="$MANUAL_ROOT/real-model"
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run t2 happy
 ```
 
-预期：`1 passed`。该测试会自动创建临时 Git 仓库并自动批准写入，不能替代 G3/G4。
-
-检查结果：
+error 会临时移除模型配置，必须在调用 API 前停止：
 
 ```bash
-REAL_RUN=$(find "$MANUAL_ROOT/real-model" -path '*/runs/real-model-run' -type d | head -1)
-jq '{status,stop_reason,validation_ok:.last_validation.ok,evidence_count:(.evidence|length)}' \
-  "$REAL_RUN/state.json"
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" run t2 error
 ```
 
-预期：
-
-```json
-{
-  "status": "COMPLETED",
-  "stop_reason": "COMPLETED",
-  "validation_ok": true
-}
-```
-
-检查哈希链：
+对照：
 
 ```bash
-uv run python - "$REAL_RUN/audit.jsonl" <<'PY'
-import sys
-from pathlib import Path
-from guarded_harness.audit import AuditLog
-
-log = AuditLog(Path(sys.argv[1]))
-assert log.verify()
-print("audit_valid=true")
-PY
+uv run python scripts/backend_lab.py --lab-root "$LAB_ROOT" inspect t2
 ```
 
-检查 diff 与验收日志：
+预期 happy：
 
-```bash
-find "$REAL_RUN/artifacts" -name 'changes_*.diff' -exec cat {} \;
-find "$REAL_RUN/artifacts" -name 'acceptance_*.log' -exec cat {} \;
+```text
+status = COMPLETED
+audit_valid = true
+workspace diff 存在
+acceptance log 存在
 ```
 
-## 6. 查看 State、Checkpoint、Audit 和 Tool Call
+预期 error：
 
-定位本次全部产物：
-
-```bash
-find "$MANUAL_ROOT" -name state.json -print
-find "$MANUAL_ROOT" -name audit.jsonl -print
-find "$MANUAL_ROOT" -path '*/checkpoints/*.json' -print
+```text
+stopped_before_api_call = true
 ```
 
-查看一个 State：
+T2 自动创建临时仓库并自动批准写入，不能替代 G3/G4。
+
+回归：
 
 ```bash
-STATE=$(find "$MANUAL_ROOT" -name state.json | head -1)
-jq '{
-  run_id,
-  status,
-  state_version,
-  step,
-  current_plan,
-  evidence,
-  budget_usage,
-  approvals,
-  pending_operation,
-  stop_reason
-}' "$STATE"
+uv run pytest tests/test_real_model.py::test_optional_real_model_repair_run -q
 ```
 
-按 `tool_call_id` 汇总工具调用：
+## 22. 查看一次 Tool Call 的 Gate 检查
+
+使用任意实验的 Audit：
 
 ```bash
-AUDIT=$(find "$MANUAL_ROOT" -name audit.jsonl | head -1)
+AUDIT=$(find "$LAB_ROOT" -name audit.jsonl | head -1)
 jq -s '
   group_by(.tool_call_id)[]
   | select(.[0].tool_call_id != null)
@@ -547,56 +823,29 @@ jq -s '
 ' "$AUDIT"
 ```
 
-查看 Approval：
+## 23. 失败排查
+
+- `command not found: uv`：把 `/Users/jianxing/.local/bin` 加入 PATH。
+- `Unknown scenario/variant`：运行 `list` 查看准确名称。
+- G1 error 的 handler count 应为 0，而不是文件不存在。
+- G3 error 的 handler count 应为 0，目标文件应不存在。
+- C2 error 不允许自动重放。
+- C4 error 不允许继续执行旧审批。
+- T2 error 不应产生网络请求。
+
+查看实验异常：
 
 ```bash
-jq -s '
-  map(select(.event | startswith("approval.")))
-  | map({event, actor, rule, decision, code, tool_call_id, payload})
-' "$AUDIT"
+jq '{scenario,variant,result,metrics}' "$LAB_ROOT/g1/error/experiment.json"
+find "$LAB_ROOT/g1/error/state" -name audit.jsonl -exec tail -20 {} \;
 ```
 
-检查 Checkpoint：
+## 24. 清理实验
+
+确认不再需要后：
 
 ```bash
-CHECKPOINT=$(find "$MANUAL_ROOT" -path '*/checkpoints/*.json' | sort | tail -1)
-jq '{
-  run_id,
-  status,
-  step,
-  current_plan,
-  evidence,
-  budget_usage,
-  approvals,
-  pending_operation
-}' "$CHECKPOINT"
+rm -rf "$LAB_ROOT"
 ```
 
-## 7. 失败排查
-
-- `command not found: uv`：将 `/Users/jianxing/.local/bin` 加入 PATH 后重试。
-- `No model configured`：检查 `.env` 中的 `GUARDED_MODEL_TYPE` 和 `DEEPSEEK_API_KEY`。
-- `COMMAND_NOT_ALLOWED`：TaskContract 没有配置对应的 test profile。
-- `PATH_ESCAPE`：目标路径解析后位于 workspace 外。
-- `PROTECTED_PATH`：目标路径位于 `.git`、`.env` 或状态目录。
-- `APPROVAL_REUSED`：一次性审批已被消费。
-- `STALE_STATE`：请求携带的 `state_version` 已过期。
-- `UNKNOWN_RESULT`：执行中断且结果未提交，必须人工 reconciliation。
-- `WORKSPACE_CHANGED`：Checkpoint 后源码被外部修改。
-
-失败时先查看：
-
-```bash
-jq '{status,stop_reason,last_validation,pending_operation}' "$STATE"
-tail -30 "$AUDIT"
-```
-
-## 8. 清理
-
-确认不再需要测试产物后：
-
-```bash
-rm -rf "$MANUAL_ROOT"
-```
-
-不要清理项目内的 `evidence/`，其中保存了可提交的验收证据。
+项目内的 `evidence/` 不属于实验台，不要清理。
