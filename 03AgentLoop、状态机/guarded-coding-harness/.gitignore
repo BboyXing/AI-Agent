@@ -10,3 +10,4 @@ __pycache__/
 htmlcov/
 .harness-state/
 .harness-runtime/
+runtime/
