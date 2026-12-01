@@ -64,6 +64,20 @@ def test_g3_happy_write_and_error_blocked_file(tmp_path: Path):
     assert error["metrics"]["state_status"] == "WAITING_APPROVAL"
 
 
+def test_g4_approval_is_consumed_once(tmp_path: Path):
+    run_scenario(tmp_path, "g4", "happy")
+    run_scenario(tmp_path, "g4", "error")
+    happy = json.loads((tmp_path / "g4" / "happy" / "experiment.json").read_text())
+    error = json.loads((tmp_path / "g4" / "error" / "experiment.json").read_text())
+    assert happy["result"]["first"]["code"] == "OK"
+    assert happy["metrics"]["handler_calls"] == 1
+    assert error["result"]["first"]["code"] == "OK"
+    assert error["result"]["second"]["code"] == "APPROVAL_REUSED"
+    assert error["metrics"]["handler_calls"] == 1
+    assert happy["metrics"]["target_content"] == "once"
+    assert error["metrics"]["target_content"] == "once"
+
+
 def test_rerun_archives_existing_variant_without_escaping_lab_root(tmp_path: Path):
     run_scenario(tmp_path, "g1", "happy")
     original = tmp_path / "g1" / "happy" / "experiment.json"

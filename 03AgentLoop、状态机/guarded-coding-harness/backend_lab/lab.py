@@ -1055,7 +1055,11 @@ def run_g4(lab_root: Path, variant: str) -> dict[str, Any]:
     gate, state, _store, audit = _gate(ctx, _state(ctx), write_spec.handler)
     gate.specs["write_file"] = write_spec
     arguments = {"path": "once.txt", "content": "once"}
-    pending, operation_id = _pending_write(gate, state, "g4-request")
+    pending = gate.invoke(
+        state,
+        ToolCall(name="write_file", arguments=arguments, id="g4-request"),
+    )
+    operation_id = pending.content["operation_id"]
     gate.approve(state, operation_id, actor="lab-user", reason="happy path")
     first = gate.invoke(
         state,
